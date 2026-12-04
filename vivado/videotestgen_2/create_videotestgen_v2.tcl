@@ -64,17 +64,6 @@ set_property -dict [list \
     CONFIG.PSU__SD1__GRP_CD__IO                  {MIO 45} \
     CONFIG.PSU__SD1__SLOT_TYPE                   {SD 2.0} \
     CONFIG.PSU__DDRC__ENABLE                     {1}   \
-    CONFIG.PSU__DDRC__MEMORY_TYPE                {DDR 4} \
-    CONFIG.PSU__DDRC__COMPONENTS                 {Components} \
-    CONFIG.PSU__DDRC__DEVICE_CAPACITY            {4096 MBits} \
-    CONFIG.PSU__DDRC__DRAM_WIDTH                 {16 Bits} \
-    CONFIG.PSU__DDRC__BUS_WIDTH                  {64 Bit} \
-    CONFIG.PSU__DDRC__SPEED_BIN                  {DDR4_2400R} \
-    CONFIG.PSU__DDRC__ROW_ADDR_COUNT             {15} \
-    CONFIG.PSU__DDRC__COL_ADDR_COUNT             {10} \
-    CONFIG.PSU__DDRC__BG_ADDR_COUNT              {1}  \
-    CONFIG.PSU__DDRC__CL                         {17} \
-    CONFIG.PSU__DDRC__CWL                        {12} \
     CONFIG.PSU_BANK_0_IO_STANDARD                {LVCMOS18} \
     CONFIG.PSU_BANK_1_IO_STANDARD                {LVCMOS18} \
     CONFIG.PSU_BANK_2_IO_STANDARD                {LVCMOS18} \
@@ -88,10 +77,17 @@ set_property -dict [list \
     CONFIG.PSU__DP__REF_CLK_SEL                  {Ref Clk0}     \
     CONFIG.PSU__DP__REF_CLK_FREQ                 {27}  \
     CONFIG.PSU__USE__VIDEO                       {0}   \
-    CONFIG.SUBPRESET1 {DDR4_MICRON_MT40A256M16GE_083E}  \
     CONFIG.PSU__CRF_APB__DP_VIDEO_REF_CTRL__SRCSEL  {VPLL} \
     CONFIG.PSU__CRF_APB__DP_VIDEO_REF_CTRL__FREQMHZ {148.5} \
 ] [get_bd_cells zynq_ultra_ps_e_0]
+
+# DDR preset applied ALONE, after the main dict. SUBPRESET1 is a macro that
+# expands into the PSU__DDRC__* parameters; setting it inside a dict that also
+# writes those parameters lets the writes compete (deferred preset expansion /
+# exact-match check) and the GUI preset selection clears. Standalone call on a
+# settled IP reproduces the GUI click conditions. Do not co-set DDR geometry or
+# timing fields here; add intentional overrides AFTER this line if ever needed.
+set_property CONFIG.SUBPRESET1 {DDR4_MICRON_MT40A256M16GE_083E} [get_bd_cells zynq_ultra_ps_e_0]
 
 # Reset for the pl_clk0 domain
 create_bd_cell -type ip -vlnv [find_ip proc_sys_reset] rst_pl
