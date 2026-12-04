@@ -14,6 +14,8 @@ You have some programming background (C/Python) and want to build a hardware-acc
 ## Wiki Map
 
 Files are organized into five subfolders by topic. The index stays at the wiki root.
+Curriculum/reference docs were compressed on **2026-12-04**; the project itself
+is now working end-to-end (see "Current project documents" below).
 
 | # | Folder | Document | What you will learn |
 |---|--------|----------|---------------------|
@@ -23,15 +25,15 @@ Files are organized into five subfolders by topic. The index stays at the wiki r
 | 04 | `fundamentals/` | [Toolchain and Design Flow](./fundamentals/04_TOOLCHAIN_AND_FLOW.md) | RTL → Synthesis → Place-and-Route → Bitstream; Vivado, open-source tools |
 | 05 | `fundamentals/` | [Memory and Interfaces](./fundamentals/05_MEMORY_AND_INTERFACES.md) | BRAM, registers, external DRAM, AXI4 bus, DMA, streaming (AXI4-Stream) |
 | 06 | `vision/` | [Vision on FPGAs](./vision/06_VISION_ON_FPGA.md) | Image pipelines, pixel formats, video standards, key algorithms and their FPGA mapping |
-| 07 | `hardware/` | [Hardware Selection Guide](./hardware/07_HARDWARE_SELECTION.md) | Choosing an FPGA board — Zynq SoC, development boards comparison |
+| 07 | `hardware/` | [Hardware Selection — Board Decision Note](./hardware/07_HARDWARE_SELECTION.md) | Why the AXU2CGB was chosen (ZU2CG fabric + PS, two MIPI connectors, miniDP via PS DP, 2 GB DDR4, SD boot) and its key specs |
 | 08 | `progress/` | [Personal Progress Logs](./progress/08-A_AINA_PROGRESS.md) | Per-contributor progress logs |
 | 09 | `hardware/` | [Timing Constraints (XDC) Deep Dive](./hardware/09_TIMING_CONSTRAINTS.md) | STA, create_clock, CDC constraints, multi-cycle paths, reading timing reports, closure workflow |
 | 10 | `hardware/` | [Zynq UltraScale+ Reference Summary](./hardware/10_ZYNQ_ULTRASCALE_REFERENCE.md) | Condensed summary of DS891 + UG1085: device subfamilies, PS/PL resources, AXI interfaces, clocking, DDR, boot sequence |
 | 11 | `vision/` | [Video Processing Fundamentals (Step-by-Step)](./vision/11_VIDEO_PROCESSING_FUNDAMENTALS.md) | How pixels stream through an FPGA clock-by-clock — shift registers, line buffers, sliding windows, pipeline latency/throughput, DDR when needed |
 | 12 | `vision/` | [OV5647 MIPI Camera Path on the AXU2CGB](./vision/12_OV5647_MIPI_CAMERA_PATH.md) | MIPI CSI-2 and D-PHY fundamentals, the OV5647 sensor, the AXU2CGB MIPI connector, Vivado MIPI CSI-2 Rx Subsystem IP, register bring-up, and optional ILA-based data path verification (requires JTAG cable) |
-| 13 | `tutorials/` | [Getting Started with Vitis on the ALINX Board](./tutorials/13_VITIS_GETTING_STARTED.md) | Translated step-by-step guide from the ALINX Vitis tutorial Ch.1 — Vivado PS config, export XSA, Vitis app project, JTAG run/debug, and SD/QSPI boot-image creation |
-| 14 | `tutorials/` | [ALINX FPGA Course 1 (Translated)](./tutorials/14_ALINX_FPGA_COURSE1.md) | Translated walkthrough of the entire ALINX FPGA tutorial (Course 1, 16 chapters) — ZYNQ arch, board hardware, Verilog building blocks, and PL experiments: LED, PLL, RAM, ROM, FIFO, keys, PWM, UART/RS232/RS422/RS485, HDMI, LCD |
-| 15 | `vision/` | [Learning Path — OV5647 MIPI on AXU2CGB](./vision/15_LEARNING_PATH.md) | The merged project plan: bring-up status, stream verification via MIPI Rx registers, optional RTL extensions, and later pixel-processing/display phases |
+| 13 | `tutorials/` | [Getting Started with Vitis on the ALINX Board](./tutorials/13_VITIS_GETTING_STARTED.md) | Condensed translation of ALINX Vitis tutorial Ch.1 — PS config, XSA export (with bitstream), platform-update rule, Vitis app, JTAG run, SD/QSPI BOOT.bin; full text in the PDF |
+| 14 | `tutorials/` | [ALINX FPGA Course 1 (Translated)](./tutorials/14_ALINX_FPGA_COURSE1.md) | Condensed translation of ALINX FPGA Course 1 — ZYNQ arch, board facts, Verilog building-block patterns in full (used by project RTL), experiments as a summary table with PDF chapter pointers |
+| 15 | `vision/` | [Learning Path — Status + Board Reference](./vision/15_LEARNING_PATH.md) | Working-pipeline status and measured latency, phase history, future options, and the AXU2CGB pin/clock/boot-mode table |
 
 ### Folder structure
 
@@ -39,11 +41,27 @@ Files are organized into five subfolders by topic. The index stays at the wiki r
 wiki/
 ├── 00_INDEX.md              ← you are here
 ├── fundamentals/            ← 01-05: FPGA, digital design, HDL, toolchain, memory
-├── vision/                  ← 06, 11, 12, 15: vision pipelines, video processing, MIPI camera, learning path
-├── hardware/                ← 07, 09, 10: board selection, timing constraints, Zynq reference
+├── vision/                  ← 06, 11, 12, 15: vision pipelines, video processing, MIPI camera, status + board reference
+├── hardware/                ← 07, 09, 10: board decision, timing constraints, Zynq reference
 ├── progress/                ← 08: personal progress logs
 └── tutorials/               ← 13, 14: translated ALINX Vitis + FPGA courses
 ```
+
+---
+
+## Current project documents
+
+The project is **working end-to-end**: OV5647 MIPI capture → PL ISP →
+DDR → PS DisplayPort (miniDP), ~30 fps 640×480, measured optical-loopback
+latency mean ~47 ms.
+
+- **Authoritative design doc:**
+  [`vivado/videotestgen_2/ARCHITECTURE.md`](../vivado/videotestgen_2/ARCHITECTURE.md)
+  — block design, clocks, address map, cross-side contracts, regeneration.
+- **Firmware and latency docs:** live in the `vitis_files` repo,
+  `vidtest_app` (`main.c`, `pipeline/`, `latency/`); the latency-measurement
+  reference is at `vidtest_app/src/docs/latency_measurement_reference.md`.
+- **Live personal log:** [`progress/08-A_AINA_PROGRESS.md`](./progress/08-A_AINA_PROGRESS.md).
 
 ---
 
@@ -51,10 +69,15 @@ wiki/
 
 ### For this project (AXU2CGB + OV5647 MIPI)
 
-Follow [`15_LEARNING_PATH.md`](./vision/15_LEARNING_PATH.md) — the merged
-project plan covering bring-up, stream verification, and later phases.
-Current status lives in
-[`progress/08-A_AINA_PROGRESS.md`](./progress/08-A_AINA_PROGRESS.md).
+1. [`ARCHITECTURE.md`](../vivado/videotestgen_2/ARCHITECTURE.md) — the
+   authoritative design of the working pipeline.
+2. [`12_OV5647_MIPI_CAMERA_PATH.md`](./vision/12_OV5647_MIPI_CAMERA_PATH.md) —
+   MIPI/D-PHY and sensor background.
+3. [`progress/08-A_AINA_PROGRESS.md`](./progress/08-A_AINA_PROGRESS.md) —
+   current status and live log.
+
+[`15_LEARNING_PATH.md`](./vision/15_LEARNING_PATH.md) is now a short
+status + pointer page with the board pin/clock table.
 
 ### For general FPGA learning (from zero)
 
@@ -117,20 +140,14 @@ the wrong one silently. Timing closure is a skill in itself.
 
 ---
 
-## Project Vision Scope (undecided — image vs video)
+## Project Vision Scope (decided: real-time video)
 
-Both are valid; the difference shapes your architecture:
-
-| Dimension | Still Image Processing | Video Processing |
-|-----------|----------------------|------------------|
-| Data rate | Low (MB/s) | High (GB/s) |
-| Latency requirement | Relaxed | Strict (1 frame = 16.7 ms @ 60 fps) |
-| Buffering strategy | Full-frame DRAM buffer | Line-buffer (BRAM) or streaming |
-| Interface | USB / Ethernet / PCIe | MIPI CSI-2 / HDMI / LVDS |
-| Algorithm complexity | Batch, iterative OK | Pixel-synchronous preferred |
-| FPGA size needed | Small–Medium | Medium–Large |
-
-The wiki covers both; call-outs mark video-specific or image-specific content where relevant.
+The scope is **real-time video**, proven on hardware: MIPI CSI-2 capture
+(OV5647) → PL ISP (demosaic, format conversion) → DDR frame buffer →
+PS DisplayPort graphics scanout → miniDP. Pixel-synchronous PL processing,
+DDR-backed buffering, and strict per-frame latency are the governing
+constraints; the curriculum docs below still teach the general image-vs-video
+trade-offs for learners.
 
 ---
 
@@ -140,8 +157,8 @@ The following Xilinx manuals are saved in [`resources/`](../resources/):
 
 | Document | File | When to read |
 |----------|------|-------------|
-| **DS891** — Zynq UltraScale+ MPSoC Product Selection Guide | [`ds891-zynq-ultrascale-plus-overview.pdf`](../resources/ds891-zynq-ultrascale-plus-overview.pdf) | Phase 0 / Phase 4 — when choosing a device or comparing UltraScale+ variants (LUT/DSP/BRAM counts, package options, feature table) |
-| **UG1085** — Zynq UltraScale+ MPSoC Technical Reference Manual | [`ug1085-zynq-ultrascale-trm.pdf`](../resources/ug1085-zynq-ultrascale-trm.pdf) | Phase 4 onwards — the definitive reference for PS/PL architecture, AXI ports, DDR, DMA, clocking subsystem, interrupts, and boot sequence |
+| **DS891** — Zynq UltraScale+ MPSoC Product Selection Guide | [`ds891-zynq-ultrascale-plus-overview.pdf`](../resources/ds891-zynq-ultrascale-plus-overview.pdf) | When choosing a device or comparing UltraScale+ variants (LUT/DSP/BRAM counts, package options, feature table) |
+| **UG1085** — Zynq UltraScale+ MPSoC Technical Reference Manual | [`ug1085-zynq-ultrascale-trm.pdf`](../resources/ug1085-zynq-ultrascale-trm.pdf) | The definitive reference for PS/PL architecture, AXI ports, DDR, DMA, clocking subsystem, interrupts, and boot sequence |
 
 The following ALINX tutorial PDFs (Chinese) are saved in [`resources/tutorial(cn)/`](../resources/tutorial(cn)/):
 
@@ -152,4 +169,4 @@ The following ALINX tutorial PDFs (Chinese) are saved in [`resources/tutorial(cn
 
 ---
 
-*Last updated: 2026-11-16*
+*Last updated: 2026-12-04*

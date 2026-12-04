@@ -1,70 +1,28 @@
 # 02 — Digital Design Prerequisites
 
-> Before writing HDL, you must understand **how digital circuits think**. This document covers the foundational concepts that underpin every FPGA design.
+> Before writing HDL, understand **how digital circuits think** — the foundations under every FPGA design.
 
----
-
-## Table of Contents
-1. [Number Systems and Representation](#1-number-systems-and-representation)
-2. [Combinational Logic](#2-combinational-logic)
-3. [Sequential Logic and State](#3-sequential-logic-and-state)
-4. [Clock Domains](#4-clock-domains)
-5. [Timing: Setup, Hold, and Critical Paths](#5-timing-setup-hold-and-critical-paths)
-6. [Pipelining](#6-pipelining)
-7. [Finite State Machines (FSMs)](#7-finite-state-machines-fsms)
-8. [Synchronization: Clock Domain Crossing](#8-synchronization-clock-domain-crossing)
-9. [Reset Strategy](#9-reset-strategy)
-10. [Fixed-Point Arithmetic](#10-fixed-point-arithmetic)
-11. [Common Pitfalls for Software Engineers](#11-common-pitfalls-for-software-engineers)
-
----
+**Contents:** [1 Number Systems](#1-number-systems-and-representation) · [2 Combinational Logic](#2-combinational-logic) · [3 Sequential Logic](#3-sequential-logic-and-state) · [4 Clock Domains](#4-clock-domains) · [5 Setup/Hold Timing](#5-timing-setup-hold-and-critical-paths) · [6 Pipelining](#6-pipelining) · [7 FSMs](#7-finite-state-machines-fsms) · [8 CDC](#8-synchronization-clock-domain-crossing) · [9 Reset](#9-reset-strategy) · [10 Fixed-Point](#10-fixed-point-arithmetic) · [11 Software-Engineer Pitfalls](#11-common-pitfalls-for-software-engineers)
 
 ## 1. Number Systems and Representation
-
-### Binary, Hex, Two's Complement
-
-You must be comfortable with:
 
 | Format | Description | Example (decimal 42) |
 |--------|-------------|----------------------|
 | Binary | Base-2 | `0b00101010` |
 | Hex | Base-16 | `0x2A` |
-| Unsigned | No sign bit, range [0, 2^N - 1] | 8-bit: 0–255 |
+| Unsigned | No sign bit, range [0, 2^N − 1] | 8-bit: 0–255 |
 | Signed (two's complement) | MSB is sign; range [−2^(N-1), 2^(N-1)−1] | 8-bit: −128–127 |
 
-**Two's complement** is universal in digital design. Negation: flip all bits, add 1.
+**Two's complement** is universal in digital design. Negation: flip all bits, add 1: `42 = 0010 1010` → flip `1101 0101` → +1 = `1101 0110` (−42).
 
-```
- 42 = 0010 1010
--42 = 1101 0110  (flip) + 1 = 1101 0110
-```
-
-### Bit widths and overflow
-
-Unlike Python (arbitrary precision), hardware integers have **fixed width**. Overflow wraps around silently:
-- 8-bit: `255 + 1 = 0` (unsigned wrap)
-- Saturation arithmetic (clamp instead of wrap) must be **explicitly designed**
-
-This is critical for pixel arithmetic — adding two 8-bit pixel values can overflow to 0 if not handled.
-
----
+Hardware integers have **fixed width** (unlike Python); overflow wraps silently: 8-bit `255 + 1 = 0`. **Saturation** (clamp instead of wrap) must be explicitly designed — critical for pixel arithmetic, where adding two 8-bit pixels can wrap to 0.
 
 ## 2. Combinational Logic
-
-Combinational circuits have **no memory** — outputs depend only on current inputs.
-
-### Basic Gates
-
+No memory — outputs depend only on current inputs.
 ```
-AND:  Y = A & B
-OR:   Y = A | B
-NOT:  Y = ~A
-XOR:  Y = A ^ B
-NAND: Y = ~(A & B)
-NOR:  Y = ~(A | B)
+AND: Y = A & B    OR: Y = A | B    NOT: Y = ~A
+XOR: Y = A ^ B    NAND: Y = ~(A & B)    NOR: Y = ~(A | B)
 ```
-
-### Key Combinational Structures
 
 | Structure | Description | Vision use |
 |-----------|-------------|------------|
@@ -73,149 +31,65 @@ NOR:  Y = ~(A | B)
 | Encoder/Priority Encoder | Compress binary | Feature extraction |
 | Comparator | A == B, A > B | Threshold |
 | Adder | A + B with carry | Accumulation |
-| Shifter | Barrel shift, divide/multiply by power of 2 | Scaling |
+| Shifter | Barrel shift; ×/÷ by power of 2 | Scaling |
 
-### Propagation Delay
-
-Combinational logic takes time to settle. Each gate introduces a **propagation delay** (~0.1–0.5 ns per gate level on FPGA). Multi-level logic adds these up — this is what limits your maximum clock frequency.
-
-```
-Input → [LUT 1] → [LUT 2] → [LUT 3] → Output
-         0.3 ns    0.3 ns    0.3 ns    total: ~0.9 ns
-                                       → max freq ≈ 1/0.9ns = 1.1 GHz (ideal)
-                                         (routing adds more delay in practice)
-```
-
----
+**Propagation delay**: each logic level adds ~0.1–0.5 ns; multi-level logic sums them, and routing adds more — this limits maximum clock frequency: `Input → [LUT1] → [LUT2] → [LUT3] → Output ≈ 0.9 ns + routing`.
 
 ## 3. Sequential Logic and State
+Flip-flops add memory: output depends on **current inputs AND past state**. On each rising clock edge `Q <= D`; between edges Q holds.
 
-Sequential circuits add memory via **flip-flops**. The output depends on **current inputs AND past state**.
-
-### D Flip-Flop Behavior
-
+**Golden rule**: all state is registers, and registers change only at clock edges. Synchronous design is predictable and analyzable; asynchronous circuits exist but are extremely hard to design correctly.
 ```
-On rising edge of CLK:
-   Q <= D
-Between edges:
-   Q holds its value
+Register:       N FFs in parallel
+Shift register: FFs in series — data shifts each cycle
+Counter:        register that increments each cycle
+Accumulator:    register that adds an input each cycle
 ```
-
-### Why everything is clocked
-
-In synchronous digital design, **all state changes happen on clock edges**. This makes the circuit predictable and analyzable. Asynchronous circuits exist but are extremely difficult to design correctly.
-
-**Golden rule**: every piece of state in your design is a register, and registers change only at clock edges.
-
-### Registers, Shift Registers, Counters
-
-```
-Register (N-bit):         N flip-flops in parallel
-Shift register:           FFs in series — data shifts right/left each cycle
-Counter:                  Register that increments each cycle
-Accumulator:              Register that adds an input each cycle
-```
-
-Shift registers are extremely useful in image processing — a 1-row shift register of width W is a **line delay** (delays one full row of pixels).
-
----
+A W-wide shift register is a **line delay** (one full row of pixels) — extremely useful in image processing.
 
 ## 4. Clock Domains
-
-The **clock** is the heartbeat of your circuit. All FFs that share the same clock signal form a **clock domain**.
-
-```
-CLK: __|‾|__|‾|__|‾|__|‾|__|‾|__
-     Period = 10 ns → Frequency = 100 MHz
-```
-
-**Common clock frequencies in vision designs:**
-- Pixel clock: 148.5 MHz (1080p 60fps, standard HDMI)
-- 74.25 MHz (1080p 30fps or 720p 60fps)
-- Processing clock: 100–200 MHz (your FPGA fabric clock)
+All FFs sharing a clock signal form a **clock domain**. Period 10 ns ↔ frequency 100 MHz. Common clocks in vision designs:
+- Pixel clock: 148.5 MHz (1080p60, standard HDMI); 74.25 MHz (1080p30 / 720p60)
+- Processing clock: 100–200 MHz fabric clock — this project uses **pl_clk0 = 100 MHz** with a **4 pixels/clock** video chain
 - Memory interface: 300–533 MHz (DDR controller, internally doubled)
 
-### Clock Skew
-
-The clock signal itself has routing delay and variation (**skew**) across the chip. FPGA tools use dedicated **clock routing networks** (global/regional clock buffers) to distribute clocks with minimal skew. Always use these — never use a signal as a clock unless it comes through a clock buffer.
-
----
+**Clock skew**: the clock's routing delay varies across the die. FPGA tools distribute clocks through dedicated global/regional **clock buffers** with minimal skew — always use them; never use an ordinary signal as a clock.
 
 ## 5. Timing: Setup, Hold, and Critical Paths
-
-This is the concept that trips up nearly every FPGA beginner. **You must understand this before writing a single RTL line.**
-
-### Setup Time (Tsu)
-
-The FF requires that input D be **stable for a minimum time (Tsu) before the clock edge**. If D changes too late, the FF may latch an incorrect value — **metastability**.
-
-### Hold Time (Th)
-
-The FF requires that D remain stable for a minimum time (Th) **after the clock edge**.
-
+- **Setup time (Tsu)**: D must be stable for a minimum time *before* the clock edge.
+- **Hold time (Th)**: D must remain stable for a minimum time *after* the edge.
+- Violating either risks **metastability** — the FF latches an unpredictable value.
 ```
             Setup window      Hold window
                 |<--Tsu-->|<--Th-->|
 D: ════════════XXXXXXXXXXXXXXXXXXX══════════
 CLK:          ___↑
 ```
+The **critical path** is the longest combinational path between any two FFs; its delay sets the maximum clock frequency: `Fmax = 1 / (Tsetup + Tcritical_path + Tskew)`. A 7 ns path + 1 ns setup/skew budget → 1/8 ns = 125 MHz max.
 
-### Critical Path
+**Fixing a failing path**: (1) insert a pipeline register mid-path, (2) restructure to fewer logic levels, (3) tool retiming, (4) lower the frequency target (last resort).
 
-The **critical path** is the longest combinational path between any two FFs in your design. Its delay determines your maximum clock frequency:
-
-```
-Fmax = 1 / (Tsetup + Tcritical_path + Tskew)
-```
-
-If your critical path is 7 ns and your setup/skew budget is 1 ns, you can run at 1/8ns = 125 MHz.
-
-**How to fix a failing timing path:**
-1. Add a pipeline register in the middle of the long path (break it into two shorter paths)
-2. Restructure the logic (fewer logic levels)
-3. Use retiming (the tool can sometimes automatically do this)
-4. Lower the clock frequency target (last resort)
-
-### Timing Reports
-
-Every FPGA tool produces timing reports. Learn to read them:
+**Timing reports** — learn to read them:
 ```
 Path: FF_A/Q → LUT_1 → LUT_2 → LUT_3 → FF_B/D
 Data arrival time:  7.823 ns
 Data required time: 7.500 ns
 Slack:              -0.323 ns  ← NEGATIVE = FAIL
 ```
-
 Negative slack = timing violation = your design is wrong. Period.
 
----
-
 ## 6. Pipelining
-
-Pipelining is **the most important design pattern** in FPGA development. It is how you turn a slow multi-cycle computation into a high-throughput streaming operation.
-
-### Without pipelining (slow)
-
+**The most important design pattern in FPGA development**: turn a slow multi-cycle computation into a high-throughput streaming operation. Without pipelining:
 ```
 Stage 1 → Stage 2 → Stage 3 → Stage 4
-|<── 4 ns ──>|<── 3 ns ──>|<── 5 ns ──>|<── 2 ns ──>|
-Total delay = 14 ns → Fmax ≈ 71 MHz
-Input must wait 14 ns before next input
+ 4 ns      3 ns      5 ns      2 ns      total 14 ns → Fmax ≈ 71 MHz
 ```
-
-### With pipelining (fast)
-
-Insert registers between stages:
-
+With registers between stages:
 ```
-Stage 1 → [FF] → Stage 2 → [FF] → Stage 3 → [FF] → Stage 4
- 4 ns             3 ns             5 ns             2 ns
-Fmax limited by slowest stage: 1/5ns = 200 MHz
-Latency = 4 cycles (data takes 4 cycles to emerge)
-Throughput = 1 result per cycle (200M results/sec)
+Stage 1 →[FF]→ Stage 2 →[FF]→ Stage 3 →[FF]→ Stage 4
+Fmax = 1 / slowest stage = 1/5 ns = 200 MHz
+Latency = 4 cycles;  Throughput = 1 result per cycle (200M/s)
 ```
-
-### Pipeline Latency vs Throughput Trade-off
 
 | Property | No Pipeline | 4-stage Pipeline |
 |----------|------------|-----------------|
@@ -223,61 +97,33 @@ Throughput = 1 result per cycle (200M results/sec)
 | Throughput | 71M/s | 200M/s |
 | Resource usage | Low (no extra FFs) | Higher (3 extra FF stages) |
 
-For streaming video, **throughput matters more than latency** — you want to process one pixel per clock, every clock.
+For streaming video, **throughput matters more than latency** — one pixel per clock, every clock.
 
-### Key rule: all pipeline stages must accept new data every cycle
-
-If stage 2 sometimes stalls for 2 cycles, stage 1 must hold its output (backpressure). This is handled with **valid/ready handshaking** (AXI4-Stream protocol) — see [05_MEMORY_AND_INTERFACES.md](./05_MEMORY_AND_INTERFACES.md).
-
----
+**Key rule: every pipeline stage must accept new data every cycle.** If a stage stalls, upstream must hold its output (backpressure) — handled with **valid/ready handshaking** (AXI4-Stream): [05_MEMORY_AND_INTERFACES.md](./05_MEMORY_AND_INTERFACES.md).
 
 ## 7. Finite State Machines (FSMs)
-
-An FSM describes a system with a discrete number of states and transitions between them.
-
+A discrete set of states and transitions between them:
 ```
-         reset
-           |
-           v
-        [IDLE] ──start──> [LOAD] ──done──> [PROCESS] ──done──> [OUTPUT]
-           ^                                                        |
-           └────────────────────────────────────────────────────────┘
+[IDLE] ──start──> [LOAD] ──done──> [PROCESS] ──done──> [OUTPUT] ──> [IDLE]
 ```
+- **Moore**: outputs depend only on current state (cleaner, more stable).
+- **Mealy**: outputs depend on state AND inputs (fewer states, but glitchy).
 
-**Types:**
-- **Moore**: outputs depend only on current state (cleaner, more stable)
-- **Mealy**: outputs depend on state AND current inputs (fewer states, but glitchy)
-
-**In HDL:**
-- Encode states as `localparam` or `enum`
-- Use separate `always` blocks for: (1) state register, (2) next-state logic, (3) output logic
-
-FSMs control sequencing in vision systems: frame capture, DMA initiation, processing trigger, result readout.
-
----
+In HDL: encode states as `localparam`/`enum`; use separate `always` blocks for (1) the state register, (2) next-state logic, (3) output logic. FSMs sequence vision systems: frame capture, DMA initiation, processing triggers, result readout.
 
 ## 8. Synchronization: Clock Domain Crossing
-
-When data crosses from one clock domain to another (e.g., 74.25 MHz pixel clock → 100 MHz processing clock), you **cannot** just wire the signal directly. The receiving FF may sample during a transition → **metastability** → unpredictable output.
-
-### Solutions
+Never wire a signal directly across clock domains (e.g., 74.25 MHz pixel → 100 MHz processing): the receiving FF may sample mid-transition → **metastability** → unpredictable output.
 
 | Technique | Use when |
 |-----------|---------|
 | **2-FF synchronizer** | Single-bit control signal crossing |
 | **Handshake synchronizer** | Slow control signals |
-| **Async FIFO** | Multi-bit data stream crossing clock domains |
-| **Shared BRAM with gray-code pointers** | High-bandwidth crossing |
+| **Async FIFO** | Multi-bit data stream crossing |
+| **Shared BRAM with Gray-code pointers** | High-bandwidth crossing |
 
-The **async FIFO** (using Gray-coded read/write pointers) is the standard solution for video pixel data crossing clock domains. Most FPGA vendors provide an IP core for this.
-
-**Warning**: NEVER use a multi-bit signal directly across clock domains without synchronization. This is a common beginner mistake that causes intermittent, hard-to-debug failures.
-
----
+The **async FIFO** (Gray-coded read/write pointers) is the standard solution for video pixel data crossing domains; vendors provide an IP core. **Never** cross multi-bit signals unsynchronized — a common beginner mistake causing intermittent, hard-to-debug failures.
 
 ## 9. Reset Strategy
-
-Resets bring your circuit to a known state. There are two styles:
 
 | Style | Synchronous Reset | Asynchronous Reset |
 |-------|-------------------|-------------------|
@@ -286,50 +132,28 @@ Resets bring your circuit to a known state. There are two styles:
 | HDL pattern | `if (rst) Q <= 0;` inside `always @(posedge clk)` | `always @(posedge clk or posedge rst)` |
 | Risk | Reset may not catch all failures | Glitches on reset line can corrupt state |
 
-**Best practice for Xilinx FPGAs**: use **synchronous, active-high reset** in most cases. Keep the reset tree small — only reset FFs that strictly require it. Excessive reset logic consumes routing resources.
-
----
+**Xilinx best practice**: synchronous, active-high reset in most cases. Reset only FFs that strictly require it — excessive reset logic consumes routing resources.
 
 ## 10. Fixed-Point Arithmetic
-
-FPGAs can implement floating point (and tools will if you ask), but it is **expensive** — a single-precision FP adder costs ~200 LUTs and multiple clock cycles. For vision:
-
-- Pixel values are integers (8-bit, 10-bit, 12-bit)
-- Filter coefficients can be represented as fixed-point fractions
-- Use **Q-format notation**: `Qm.n` = m integer bits, n fractional bits
-
-### Example: Gaussian blur coefficient 0.0625 = 1/16
-
-Instead of storing `0.0625` as float, represent it as: multiply by 16, store as integer, divide (shift) result by 16 at the end.
-
+Floating point is expensive (~200 LUTs and multiple cycles for a single-precision FP adder). Pixels are integers (8/10/12-bit); filter coefficients become fixed-point fractions. **Q-format**: `Qm.n` = m integer bits, n fractional bits. Example — Gaussian coefficient 0.0625 = 1/16: scale by 16, store as integer, shift the result back:
 ```
-pixel_in = 128 (8-bit)
-coefficient = 1/16
-
-Floating point:  128.0 × 0.0625 = 8.0        (expensive)
-Fixed point:     128 × 1 = 128, then >> 4 = 8 (free: just shift)
+Floating point:  128.0 × 0.0625 = 8.0         (expensive)
+Fixed point:     128 × 1 = 128, then >> 4 = 8  (free: just a shift)
 ```
-
-**Bit growth**: multiplying an M-bit number by an N-bit number produces an (M+N)-bit result. You must decide where to truncate (lose precision) or saturate (prevent overflow). Design your data path widths carefully.
-
----
+**Bit growth**: M-bit × N-bit multiply produces an (M+N)-bit result. Decide explicitly where to truncate (lose precision) or saturate (prevent overflow) — design datapath widths carefully.
 
 ## 11. Common Pitfalls for Software Engineers
 
-If you come from Python/C, these will surprise you:
-
 | Software assumption | FPGA reality |
 |--------------------|-------------|
-| Variables hold values | Signals describe connections — assigning a signal in two places creates a conflict |
+| Variables hold values | Signals describe connections — assigning in two places creates a conflict |
 | Code runs top-to-bottom | All `always` blocks run simultaneously every clock cycle |
-| Arrays index into memory | Bit-slicing `[7:0]` in HDL selects specific wires |
-| `if/else` is branching | `if/else` in combinational logic generates a MUX, not a branch |
+| Arrays index into memory | Bit-slicing `[7:0]` selects specific wires |
+| `if/else` is branching | Combinational `if/else` generates a MUX, not a branch |
 | Loops iterate over time | Unrolled `for` loops generate parallel hardware |
-| Division is easy | Hardware division is expensive; use multiplication by reciprocal instead |
+| Division is easy | Hardware division is expensive; multiply by reciprocal instead |
 | Floating point is default | Fixed-point is the FPGA default; FP requires explicit IP |
-| Functions call and return | Pipelined modules have latency measured in cycles, not returns |
-| Debugging with print() | Debugging uses: synthesis warnings, simulation waveforms, ILA (in-circuit logic analyzer — optional, needs JTAG cable) |
-
----
+| Functions call and return | Pipelined modules have latency in cycles, not returns |
+| Debugging with print() | Synthesis warnings, simulation waveforms, ILA (optional, needs JTAG cable) |
 
 **Next**: [03 — HDL and HLS](./03_HDL_AND_HLS.md)

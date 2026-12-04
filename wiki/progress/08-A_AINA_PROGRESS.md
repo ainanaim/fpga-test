@@ -145,7 +145,7 @@ Link bring-up closed at exactly **30.00 fps** (changelog §17: VTS=893, `csi=144
 - [ ] UART-dump one frame; view on PC (Y8, no unpack); pick the Bayer phase from the four OpenCV codes.
 - [ ] Stage B: insert demosaic (8-bit) or go 10-bit direct; frmbuf → RGB8.
 - [ ] (optional, superseded) `mipi_stats` + AXI GPIO transport check — the frmbuf `fb=` count covers this once Stage A runs.
-- [ ] [MIPI to miniDP plan](../vision/16_MIPI_TO_MINIDP_DESIGN_PLAN.md) — later phase, after capture + processing.
+- [x] MIPI to miniDP — done (plan doc retired 2026-12-04; current design: [ARCHITECTURE.md](../../vivado/videotestgen_2/ARCHITECTURE.md)).
 
 ### Personal Completion Criteria
 

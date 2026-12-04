@@ -2,88 +2,29 @@
 
 > "An FPGA is not a chip that runs programs. It is a chip that **becomes** a circuit."
 
----
-
-## Table of Contents
-1. [What is an FPGA?](#1-what-is-an-fpga)
-2. [Inside the Fabric](#2-inside-the-fabric)
-   - 2.1 Look-Up Tables (LUTs)
-   - 2.2 Flip-Flops (FFs)
-   - 2.3 Carry Chains
-   - 2.4 DSP Slices
-   - 2.5 Block RAM (BRAM)
-   - 2.6 Routing Fabric
-   - 2.7 Hard IP Blocks
-3. [How Configuration Works](#3-how-configuration-works)
-4. [FPGA vs CPU vs GPU vs ASIC](#4-fpga-vs-cpu-vs-gpu-vs-asic)
-5. [FPGA Families You Will Encounter](#5-fpga-families-you-will-encounter)
-6. [The SoC FPGA — Best of Both Worlds](#6-the-soc-fpga--best-of-both-worlds)
-7. [How the FPGA Counts Resources](#7-how-the-fpga-counts-resources)
-8. [Key Takeaways](#8-key-takeaways)
-
----
+**Contents:** [1 What is an FPGA?](#1-what-is-an-fpga) · [2 Inside the Fabric](#2-inside-the-fabric) · [3 Configuration](#3-how-configuration-works) · [4 FPGA vs CPU/GPU/ASIC](#4-fpga-vs-cpu-vs-gpu-vs-asic) · [5 Families](#5-fpga-families-you-will-encounter) · [6 SoC FPGA](#6-the-soc-fpga--best-of-both-worlds) · [7 Resource Counts](#7-how-the-fpga-counts-resources) · [8 Takeaways](#8-key-takeaways)
 
 ## 1. What is an FPGA?
+**FPGA** = **Field-Programmable Gate Array**: a grid of configurable logic cells and routing, programmed after manufacturing ("in the field") by you, using software tools.
 
-**FPGA** stands for **Field-Programmable Gate Array**.
-
-- **Field-Programmable**: Programmed in the field (i.e., after manufacturing), by you, using software tools.
-- **Gate Array**: Underlying silicon contains a large grid of configurable logic cells and routing resources.
-
-The FPGA starts as a blank slate. You write a **Hardware Description Language (HDL)** program, run it through a tool chain, and the tool produces a **bitstream** — a binary configuration file. When you download this bitstream to the FPGA, the internal routing and logic is set up to implement your specific circuit. The chip literally "becomes" your design.
-
-### Why this matters:
-High-throughput, latency-sensitive workloads benefit because every processing unit you describe exists as physical hardware running in parallel — there is no instruction fetch, no context switch, no OS jitter. For example, a 1080p 60 fps video stream pushes ~3 GB/s of raw data; an FPGA can process every element of every frame in a **single clock cycle per stage** — in real time.
-
----
+You write **HDL**, the toolchain produces a **bitstream** (binary configuration file), and loading it makes the chip physically implement your circuit. Every processing unit you describe exists as parallel hardware — no instruction fetch, no context switch, no OS jitter. A 1080p60 stream pushes ~3 GB/s of raw data; an FPGA processes it in real time, one clock per pipeline stage.
 
 ## 2. Inside the Fabric
-
 ### 2.1 Look-Up Tables (LUTs)
+A **6-input LUT (LUT6)** implements **any Boolean function of 6 inputs**: a 64-entry truth table in SRAM — the 6 input bits form an address selecting one stored output bit (contents set by the bitstream).
 
-A LUT is the most fundamental logic primitive.
-
-A **6-input LUT (LUT6)** can implement **any Boolean function of 6 inputs**. It works like a 64-entry truth table stored in SRAM: the 6 input bits form a 6-bit address that selects one of 64 stored output bits.
-
-```
-Inputs: A, B, C, D, E, F  (6 bits → 64 possible combinations)
-LUT contents: 64-bit memory programmed by the bitstream
-Output: the stored bit at address [A,B,C,D,E,F]
-```
-
-This means:
-- An AND gate of 3 inputs? One LUT.
-- A 4-to-1 multiplexer? One LUT.
-- One bit of a 4-bit adder? One LUT (carry comes from the carry chain).
-- A threshold comparator on a data sample? One or two LUTs.
-
-Modern FPGAs contain hundreds of thousands to millions of LUTs.
-Example: Xilinx Artix-7 XC7A200T — 134,600 LUTs.
+A 3-input AND, a 4-to-1 MUX, one bit of a 4-bit adder, a threshold comparator: one (or two) LUTs each. Modern devices hold 100k–1M+ LUTs (Artix-7 XC7A200T: 134,600).
 
 ### 2.2 Flip-Flops (FFs)
+A **flip-flop** is a 1-bit D register: captures D on the **rising clock edge**, holds it until the next edge. FFs make circuits **sequential** (stateful) — every pipeline register, counter, FSM state, and shift register is built from them. FPGAs pair one or more FFs with each LUT.
 
-A **flip-flop** (FF) is a 1-bit D-type register. It captures its input on the **rising edge of the clock** and holds that value until the next rising edge.
-
-```
-   D ──┤>──── Q
-       CLK
-```
-
-FFs are what make circuits **sequential** (stateful). Without them, you'd only have combinational logic — circuits with no memory. Every pipeline register, counter, state machine state, and shift register is built from FFs.
-
-FPGAs pair one or more FFs with each LUT — typically there are as many or more FFs than LUTs.
-
-**Rule of thumb**: every `always @(posedge clk)` assignment in Verilog maps to one FF per bit.
+**Rule of thumb**: every `always @(posedge clk)` assignment maps to one FF per bit.
 
 ### 2.3 Carry Chains
-
-Adjacent LUTs are connected by a **dedicated carry chain** — a fast path specifically for arithmetic carry propagation. Without this, adding two 32-bit numbers would route through general routing (slow). With carry chains, multi-bit adders and comparators run at nearly the speed of a single LUT.
-
-This is why adders and counters are cheap on FPGAs.
+Dedicated fast carry paths between adjacent LUTs let multi-bit adders and comparators run at nearly single-LUT speed — adders and counters are cheap on FPGAs.
 
 ### 2.4 DSP Slices
-
-Multiplications are expensive in LUTs (a 16×16 multiply would need ~32+ LUTs). FPGAs embed **hardened DSP blocks** in the fabric — dedicated silicon for multiply-accumulate (MAC) operations.
+Multiplication is expensive in LUTs (16×16 ≈ 32+ LUTs), so FPGAs embed hardened **DSP blocks** for multiply-accumulate (MAC):
 
 | Vendor family | DSP primitive | Multiplier width | Accumulator |
 |---------------|--------------|-----------------|-------------|
@@ -92,25 +33,10 @@ Multiplications are expensive in LUTs (a 16×16 multiply would need ~32+ LUTs). 
 | Intel Cyclone V | DSP Block | 18 × 18 → 36-bit | Yes |
 | Intel Arria 10 | DSP Block | 27 × 27 | Yes |
 
-**For multiply-heavy workloads (filters, convolutions, matrix multiplication, FFTs), DSP slices are your most precious resource.** Plan your architecture around DSP count.
-
-A single Xilinx Zynq-7020 has **220 DSP48E1 slices** — enough for a modest neural network layer.
+**For multiply-heavy workloads (filters, convolutions, matrix multiply, FFTs), DSP count is your most precious resource** — plan the architecture around it. (Zynq-7020: 220 DSP48E1 slices.)
 
 ### 2.5 Block RAM (BRAM)
-
-FPGAs contain arrays of **on-chip SRAM** called Block RAM (BRAM). Key properties:
-
-- **Capacity**: each block is typically 18 Kb or 36 Kb (varies by family)
-- **Ports**: true dual-port (two simultaneous independent read/write accesses)
-- **Speed**: single-cycle access (1 clock latency for read)
-- **Bandwidth**: 2 × (data width × clock frequency); at 200 MHz with 32-bit width = 6.4 GB/s per BRAM
-- **No external memory controller needed** — deterministic latency
-
-BRAM is used for:
-- Line buffers in streaming data processing (store one or more rows of a frame)
-- Frame buffers (small frames only — a 640×480 grayscale frame = 2.3 Mb = ~65 BRAMs)
-- Weight/storage tables for ML layers
-- FIFOs between pipeline stages
+On-chip SRAM arrays: 18/36 Kb per block, true dual-port (two independent simultaneous accesses), single-cycle read, deterministic latency, no external memory controller. Bandwidth = 2 × width × freq (32-bit @ 200 MHz = 6.4 GB/s per BRAM). Uses: **line buffers** (one or more frame rows), small frame buffers (640×480 grayscale = 2.3 Mb ≈ 65 BRAMs), weight/storage tables, FIFOs between pipeline stages.
 
 | Board | BRAM count | Total on-chip RAM |
 |-------|-----------|-------------------|
@@ -118,65 +44,33 @@ BRAM is used for:
 | Zynq-7020 | 140 × 36 Kb | 4.9 Mb |
 | Zynq UltraScale+ ZU3EG | 216 × 36 Kb | 7.6 Mb |
 
-**High-resolution frames often do NOT fit in BRAM.** You will need external DDR memory and DMA — see [05_MEMORY_AND_INTERFACES.md](./05_MEMORY_AND_INTERFACES.md).
+**High-resolution frames do NOT fit in BRAM** — use external DDR + DMA: [05_MEMORY_AND_INTERFACES.md](./05_MEMORY_AND_INTERFACES.md).
 
 ### 2.6 Routing Fabric
-
-Between logic cells sits a **programmable routing fabric** — a grid of wires and configurable switch points (muxes). The place-and-route tool decides which wires connect which cells.
-
-Routing is what limits clock frequency in practice. Long routes across the chip have high capacitance (slow). The tool reports timing: if a path is "failing by 2 ns" it means the data can't travel far enough in one clock period.
-
-**You cannot directly control routing** (without floorplanning constraints), but you can help the tool by:
-- Keeping related logic near each other (pipelining breaks long paths into shorter stages)
-- Avoiding unnecessarily wide buses across the chip
-- Setting realistic clock frequency targets
+Programmable wires and switch muxes between cells; place-and-route decides the connections. **Routing usually limits clock frequency** — long routes across the die are slow. You can't control routing directly, but you can help: pipeline long paths into shorter stages, keep related logic local, avoid unnecessarily wide chip-spanning buses, set realistic frequency targets.
 
 ### 2.7 Hard IP Blocks
-
-Modern FPGAs include pre-built, hardened silicon blocks that are far more efficient than equivalent LUT implementations:
+Pre-built hardened silicon, far more efficient than LUT equivalents:
 
 | Hard Block | Purpose |
 |-----------|---------|
 | **PCIe controller** | High-speed host interface |
-| **DDR memory controller** | Interface to external LPDDR/DDR4 |
+| **DDR memory controller** | External LPDDR/DDR4 |
 | **Ethernet MAC** (GigE, 10GigE) | Network connectivity |
 | **SERDES / transceivers** | High-speed serial I/O (HDMI, DisplayPort, USB3) |
-| **ARM Cortex-A core** (SoC FPGAs) | Full-blown processor on the same chip |
-| **Video codec blocks** | H.264/H.265 encoder/decoder (some FPGAs) |
+| **ARM Cortex-A core** (SoC FPGAs) | Processor on the same chip |
+| **Video codec blocks** | H.264/H.265 encode/decode (some FPGAs) |
 | **ADC/DAC** (some families) | Analog I/O |
 
-For streaming-media and embedded projects, the most relevant are: DDR controller, SERDES (for HDMI/DisplayPort), and the ARM core (for SoC FPGAs).
-
----
+Most relevant for video/embedded work: DDR controller, SERDES (HDMI/DisplayPort), ARM core.
 
 ## 3. How Configuration Works
-
 ```
-  HDL source code
-       |
-       v
-  [Synthesis]  ← converts RTL to gate-level netlist
-       |
-       v
-  [Place & Route]  ← maps netlist to physical FPGA sites
-       |
-       v
-  [Bitstream generation]
-       |
-       v
-  [JTAG / QSPI programming]
-       |
-       v
-  FPGA configured and running your circuit
+HDL → Synthesis (netlist) → Place & Route → Bitstream → JTAG / QSPI load → running circuit
 ```
-
-The bitstream is typically loaded via:
-- **JTAG** (direct USB-to-JTAG cable): loads into volatile configuration RAM — lost on power cycle. Fast for iteration.
-- **QSPI Flash**: on-board flash stores the bitstream; FPGA loads it at power-up. Persistent.
-
-Configuration time: 10–500 ms depending on device size and interface speed.
-
----
+- **JTAG**: loads volatile configuration RAM — lost on power cycle; fast for iteration.
+- **QSPI flash**: persistent; FPGA loads the bitstream at power-up.
+- Configuration takes 10–500 ms; full compiles take 10 minutes to 2+ hours.
 
 ## 4. FPGA vs CPU vs GPU vs ASIC
 
@@ -191,24 +85,12 @@ Configuration time: 10–500 ms depending on device size and interface speed.
 | Custom bit width | No | No (FP16/INT8) | Yes (1-bit to 64-bit) | Yes |
 | Real-time guarantee | No | No | Yes | Yes |
 
-**When FPGAs win:**
-- Real-time streaming processing (no OS jitter)
-- Custom precision arithmetic (e.g., 10-bit pixels, 12-bit weights)
-- Low-power edge deployment
-- Research/prototyping (re-program vs tape-out for ASIC)
-- Interfacing with exotic peripherals (custom timing, custom protocols)
-
-**When FPGAs lose:**
-- Complex, irregular algorithms (hard to pipeline)
-- When a CPU or GPU already meets latency requirements
-- When you need IEEE 754 double precision floating point everywhere
-- Very high-volume production (ASIC is cheaper per unit at scale)
-
----
+**FPGAs win**: real-time streaming (no OS jitter), custom precision (10-bit pixels, 12-bit weights), low-power edge deployment, prototyping vs ASIC tape-out, exotic peripheral timing/protocols.
+**FPGAs lose**: irregular hard-to-pipeline algorithms, when a CPU/GPU already meets latency, pervasive IEEE-754 double precision, very high volume (ASIC cheaper per unit at scale).
 
 ## 5. FPGA Families You Will Encounter
+**Xilinx (now AMD-Xilinx):**
 
-### Xilinx (now AMD-Xilinx)
 | Family | Target | Common dev boards |
 |--------|--------|------------------|
 | Artix-7 | Low cost, low power | Nexys A7, Basys 3, Arty A7 |
@@ -217,7 +99,8 @@ Configuration time: 10–500 ms depending on device size and interface speed.
 | UltraScale+ | High performance | ZCU104, Alveo |
 | Zynq UltraScale+ MPSoC | High-end SoC | ZCU102, KV260 |
 
-### Intel (Altera)
+**Intel (Altera):**
+
 | Family | Target | Common dev boards |
 |--------|--------|------------------|
 | Cyclone IV/V | Low cost | DE0-Nano, DE10-Lite |
@@ -225,46 +108,18 @@ Configuration time: 10–500 ms depending on device size and interface speed.
 | Stratix 10 | High performance | Stratix 10 dev kit |
 | Intel SoC FPGA | ARM + FPGA | DE10-Nano (Cyclone V SoC) |
 
-### Lattice
-Small, low-power FPGAs. Good for glue logic and simple interfaces. Limited DSP resources for heavy workloads.
-
-### Microchip (Microsemi)
-Radiation-hardened and mixed-signal FPGAs. Less common in academic projects.
-
----
+**Lattice**: small, low-power glue logic and simple interfaces; few DSPs. **Microchip (Microsemi)**: radiation-hardened and mixed-signal; rare in academic projects.
 
 ## 6. The SoC FPGA — Best of Both Worlds
+SoC FPGAs (Xilinx Zynq) put a processor and FPGA fabric on one chip:
+- **PS (Processing System)** — ARM cores (dual Cortex-A9 in Zynq-7000; A53 + R5 in UltraScale+ MPSoC), DDR controller, peripherals. Runs Linux/bare-metal: file I/O, Ethernet, USB, display management, application logic.
+- **PL (Programmable Logic)** — the LUT/FF/DSP/BRAM fabric: your custom real-time datapath and accelerators.
+- **AXI bus** connects PS ↔ PL with high-bandwidth, low-latency transfers.
 
-For embedded systems needing both a processor and custom hardware, **SoC FPGAs** (like Xilinx Zynq) are often the most practical choice. They combine:
-
-```
-┌──────────────────────────────────────────────────────┐
-│                    Zynq Chip                          │
-│                                                      │
-│  ┌──────────────────┐    ┌────────────────────────┐  │
-│  │  Processing System│    │  Programmable Logic    │  │
-│  │  (PS)             │    │  (PL)                  │  │
-│  │                   │    │                        │  │
-│  │  ARM Cortex-A9    │◄──►│  53,200 LUTs           │  │
-│  │  (dual core)      │AXI │  220 DSP slices         │  │
-│  │  512 MB DDR3      │    │  140 BRAMs              │  │
-│  │  Linux / RTOS     │    │  Your custom circuit   │  │
-│  └──────────────────┘    └────────────────────────┘  │
-└──────────────────────────────────────────────────────┘
-```
-
-- **ARM core (PS)** handles: file I/O, Ethernet, USB, display output, application logic, ML model management
-- **FPGA fabric (PL)** handles: real-time data-path processing, custom accelerators
-- **AXI bus** connects them with high-bandwidth, low-latency transfers
-
-This is why the **PYNQ-Z1/Z2** is popular for learning — Python runs on the ARM, and you interact with FPGA accelerators from Jupyter notebooks.
-
----
+Example: Zynq-7020 = dual Cortex-A9 + 53,200 LUTs + 220 DSPs + 140 BRAMs. This PS-for-control / PL-for-pixels split is exactly how camera pipelines are built.
 
 ## 7. How the FPGA Counts Resources
-
-When you open a synthesis/implementation report, you will see resource utilization like:
-
+Synthesis/implementation utilization report:
 ```
 +----------------------------+-------+-------+-------+
 | Resource                   |  Used | Avail |  Util |
@@ -277,29 +132,15 @@ When you open a synthesis/implementation report, you will see resource utilizati
 | IO                         |    48 |   200 | 24.0% |
 +----------------------------+-------+-------+-------+
 ```
-
-**Red flags** (usually mean you need a larger device or optimization):
-- LUT > 70%: routing congestion, timing will suffer
-- BRAM > 80%: may need to rethink data storage
-- DSP > 80%: pipeline DSPs more carefully or reduce parallelism
-- IO: check your pin count matches the physical board constraints
-
----
+**Red flags**: LUT > 70% → routing congestion, timing suffers; BRAM > 80% → rethink data storage; DSP > 80% → pipeline DSPs harder or reduce parallelism; IO → check pin count against the physical board.
 
 ## 8. Key Takeaways
-
 1. FPGAs implement circuits, not programs — the entire design exists simultaneously in hardware.
 2. The fundamental unit is the **LUT** (logic) paired with a **FF** (state).
 3. **DSP slices** are the bottleneck for multiply-heavy workloads (filters, convolutions).
-4. **BRAM** is fast and plentiful for line buffers and small frame buffers, but cannot hold high-resolution frames.
-5. **SoC FPGAs** (Zynq) pair an ARM processor with FPGA fabric — ideal when you need a processor plus custom real-time logic.
-6. Configuration is not instantaneous: compile times can be 10 minutes to 2+ hours.
+4. **BRAM** suits line buffers and small frames; high-resolution frames need DDR.
+5. **SoC FPGAs** (Zynq) pair an ARM processor with fabric — ideal for processor + custom real-time logic.
+6. Configuration is not instantaneous: compiles take 10 minutes to 2+ hours.
 7. Routing determines speed — keep logic close together and pipeline long paths.
 
----
-
-**Next**: [02 — Digital Design Prerequisites](./02_DIGITAL_DESIGN_PREREQUISITES.md)
-
----
-
-**Vision application of this chapter**: for why the OV5647 MIPI camera project uses an FPGA (pixel bandwidth, DSP for future CNN layers, BRAM vs DDR trade-offs, SoC split between PL pixel path and PS I2C/display), see the "Why FPGA?" section in [`../vision/15_LEARNING_PATH.md`](../vision/15_LEARNING_PATH.md).
+**Next**: [02 — Digital Design Prerequisites](./02_DIGITAL_DESIGN_PREREQUISITES.md) · Board-specific numbers and the project learning path: [`../vision/15_LEARNING_PATH.md`](../vision/15_LEARNING_PATH.md)
