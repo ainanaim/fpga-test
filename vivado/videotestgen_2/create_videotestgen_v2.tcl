@@ -4,7 +4,8 @@
 #  Combined design on ALINX AXU2CGB-E:
 #   MIPI1/J23 OV5647 capture -> PS DisplayPort (miniDP) through DDR
 #     CSI-2 Rx (RAW10, 4 px/clk) -> v_demosaic -> subset conv (RGB10->RGB8)
-#     -> AXIS FIFO -> v_frmbuf_wr (RGB8 640x480) -> S_AXI_HP0_FPD -> DDR
+#     -> AXIS FIFO -> v_frmbuf_wr (RGB8 stream -> RGBX8 memory, 640x480 window
+#        in a 1920x1080 screen, stride 7680 set by firmware) -> S_AXI_HP0_FPD -> DDR
 #     -> PS DPDMA (graphics, non-live; inside the PS, no BD cell) -> DisplayPort
 #     SCCB via PS I2C0 EMIO (cam1_i2c), CAM1_CLK 24 MHz, frmbuf IRQ.
 #  No TPG / VTC / live-video path: firmware points DPDMA at the frame buffer.
@@ -185,7 +186,8 @@ connect_bd_intf_net [get_bd_intf_pins axis_subset_converter_0/M_AXIS] [get_bd_in
 connect_bd_net [get_bd_pins zynq_ultra_ps_e_0/pl_clk0] [get_bd_pins axis_data_fifo_0/s_axis_aclk]
 connect_bd_net [get_bd_pins rst_pl/peripheral_aresetn] [get_bd_pins axis_data_fifo_0/s_axis_aresetn]
 
-# ---------------- Frame Buffer Write (RGB8, 640x480, stride 1920) ----------------
+# ---------------- Frame Buffer Write (RGBX8 memory, 640x480 window; stride 7680
+#                  and buffer address are firmware runtime values) ----------------
 create_bd_cell -type ip -vlnv [find_ip v_frmbuf_wr] v_frmbuf_wr_0
 set_property -dict [list \
     CONFIG.SAMPLES_PER_CLOCK           {4}   \
@@ -196,6 +198,7 @@ set_property -dict [list \
     CONFIG.C_M_AXI_MM_VIDEO_DATA_WIDTH {128} \
     CONFIG.HAS_Y8                      {0}   \
     CONFIG.HAS_RGB8                    {1}   \
+    CONFIG.HAS_RGBX8                   {1}   \
     CONFIG.HAS_YUYV8                   {0}   \
     CONFIG.HAS_UYVY8                   {0}   \
 ] [get_bd_cells v_frmbuf_wr_0]
@@ -291,5 +294,5 @@ if {[file exists $xdc_path]} {
     puts "WARNING: $xdc_path not found - add mipi1.xdc manually."
 }
 
-puts "INFO: MIPI capture -> demosaic -> RGB8 -> DDR (PS DPDMA -> miniDP) design created (pl_clk0 = $pl_mhz MHz)."
+puts "INFO: MIPI capture -> demosaic -> RGB8 stream -> RGBX8 DDR (PS DPDMA -> miniDP) design created (pl_clk0 = $pl_mhz MHz)."
 puts "INFO: CSI 0xA0000000, frmbuf 0xA0010000, demosaic 0xA0020000."
