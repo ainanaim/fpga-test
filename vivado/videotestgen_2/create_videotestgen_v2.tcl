@@ -188,8 +188,8 @@ create_bd_cell -type ip -vlnv [find_ip v_frmbuf_wr] v_frmbuf_wr_0
 set_property -dict [list \
     CONFIG.SAMPLES_PER_CLOCK           {4}   \
     CONFIG.MAX_DATA_WIDTH              {8}   \
-    CONFIG.MAX_COLS                    {640} \
-    CONFIG.MAX_ROWS                    {480} \
+    CONFIG.MAX_COLS                    {1920} \
+    CONFIG.MAX_ROWS                    {1080} \
     CONFIG.AXIMM_DATA_WIDTH            {128} \
     CONFIG.C_M_AXI_MM_VIDEO_DATA_WIDTH {128} \
     CONFIG.HAS_Y8                      {0}   \
