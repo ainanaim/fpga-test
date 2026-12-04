@@ -278,17 +278,13 @@ add_files -norecurse $wrapper
 set_property top vtg_bd_wrapper [current_fileset]
 update_compile_order -fileset sources_1
 
-# Constraints: MIPI1 pins (mipi1.xdc) are added if found; others are added manually.
-set xdc_path [file normalize [file join $repo_root src constraints mipi1.xdc]]
+# Add the matching constraints file located beside this script.
+set xdc_path [file normalize [file join $script_dir create_videotestgen_v2.xdc]]
 if {![file exists $xdc_path]} {
-    set xdc_path [file normalize "C:/Users/23411g/Documents/fpga-test/vivado/src/constraints/mipi1.xdc"]
+    error "Constraints file not found: $xdc_path"
 }
-if {[file exists $xdc_path]} {
-    add_files -fileset constrs_1 -norecurse $xdc_path
-    puts "INFO: Added $xdc_path"
-} else {
-    puts "WARNING: $xdc_path not found - add mipi1.xdc manually."
-}
+add_files -fileset constrs_1 -norecurse $xdc_path
+puts "INFO: Added constraints file $xdc_path"
 
 puts "INFO: MIPI capture -> demosaic -> RGB8 stream -> RGBX8 DDR (PS DPDMA -> miniDP) design created (pl_clk0 = $pl_mhz MHz)."
 puts "INFO: CSI 0xA0000000, frmbuf 0xA0010000, demosaic 0xA0020000."
