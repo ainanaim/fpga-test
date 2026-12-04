@@ -5,9 +5,9 @@
 #  Target part : xczu2cg-sfvc784-1-e
 #  I2C control : Zynq PS I2C0 via EMIO (use xiicps.h in Vitis)
 #  ILA         : Removed
-#  Capture     : Stage A (raw-first) — CSI-2 Rx -> raw10_to_raw8 -> AXIS FIFO
-#                -> v_frmbuf_wr (Y8) -> S_AXI_HP0_FPD -> DDR.
-#                Demosaic is added in Stage B once the raw image is verified.
+#  Capture     : Stage B — CSI-2 Rx -> v_demosaic (RAW10, 4 px/clk)
+#                -> AXIS subset converter (RGB10 -> RGB8) -> AXIS FIFO
+#                -> v_frmbuf_wr (RGB8) -> S_AXI_HP0_FPD -> DDR.
 # =============================================================================
 
 set script_dir [file dirname [file normalize [info script]]]
@@ -51,15 +51,6 @@ if {[file exists $xdc_path]} {
     puts "WARNING: Constraints file not found at $xdc_path — add mipi1.xdc manually if needed."
 }
 
-# Capture-path RTL (module reference in the block design)
-set rtl_path [file normalize [file join $repo_root src rtl pipeline raw10_to_raw8.v]]
-if {[file exists $rtl_path]} {
-    add_files -norecurse $rtl_path
-    puts "INFO: Added $rtl_path"
-} else {
-    error "Capture RTL not found at $rtl_path — cannot build Stage A capture path."
-}
-
 # ===========================================================================
 # 3.  Block Design
 # ===========================================================================
@@ -75,6 +66,8 @@ create_bd_design "mipi_bd"
 #       IRQ0  = pl_ps_irq0 (frmbuf_wr frame-done)
 # ---------------------------------------------------------------------------
 create_bd_cell -type ip -vlnv [find_ip zynq_ultra_ps_e] zynq_ultra_ps_e_0
+set_property CONFIG.SUBPRESET1 {DDR4_MICRON_MT40A256M16GE_083E} \
+    [get_bd_cells zynq_ultra_ps_e_0]
 set_property -dict [list \
     CONFIG.PSU_BANK_0_IO_STANDARD {LVCMOS18} \
     CONFIG.PSU_BANK_1_IO_STANDARD {LVCMOS18} \
@@ -88,6 +81,8 @@ set_property -dict [list \
     CONFIG.PSU__FPGA_PL0_ENABLE                   {1}            \
     CONFIG.PSU__CRL_APB__PL0_REF_CTRL__FREQMHZ    {100}          \
     CONFIG.PSU__USE__M_AXI_GP0                    {1}            \
+    CONFIG.PSU__USE__M_AXI_GP1                    {0}            \
+    CONFIG.PSU__USE__M_AXI_GP2                    {0}            \
     CONFIG.PSU__MAXIGP0__DATA_WIDTH               {32}           \
     CONFIG.PSU__USE__S_AXI_GP2                    {1}            \
     CONFIG.PSU__SAXIGP2__DATA_WIDTH               {128}          \
@@ -96,7 +91,6 @@ set_property -dict [list \
     CONFIG.PSU__UART1__PERIPHERAL__IO             {MIO 24 .. 25} \
     CONFIG.PSU__I2C0__PERIPHERAL__ENABLE          {1}            \
     CONFIG.PSU__I2C0__PERIPHERAL__IO              {EMIO}         \
-    CONFIG.SUBPRESET1 {DDR4_MICRON_MT40A256M16GE_083E} \
 ] [get_bd_cells zynq_ultra_ps_e_0]
 
 # ---------------------------------------------------------------------------
@@ -160,11 +154,11 @@ connect_bd_net [get_bd_pins proc_sys_reset_0/peripheral_aresetn] \
     [get_bd_pins mipi_csi2_rx_subsystem_0/video_aresetn]
 
 # ---------------------------------------------------------------------------
-# 3e.  AXI Interconnect (PS -> CSI-2 Rx csirxss_s_axi + frmbuf_wr s_axi_CTRL)
-#      M01_AXI is connected in 3g once v_frmbuf_wr_0 exists.
+# 3e.  AXI Interconnect (PS -> CSI-2 Rx + demosaic + frmbuf_wr control)
+#      M01_AXI/M02_AXI are connected in 3g once the video IP exists.
 # ---------------------------------------------------------------------------
 create_bd_cell -type ip -vlnv [find_ip axi_interconnect] axi_interconnect_0
-set_property CONFIG.NUM_MI {2} [get_bd_cells axi_interconnect_0]
+set_property CONFIG.NUM_MI {3} [get_bd_cells axi_interconnect_0]
 
 connect_bd_intf_net \
     [get_bd_intf_pins zynq_ultra_ps_e_0/M_AXI_HPM0_FPD] \
@@ -193,33 +187,55 @@ create_bd_intf_port -mode Master -vlnv xilinx.com:interface:iic_rtl:1.0 cam1_i2c
 connect_bd_intf_net \
     [get_bd_intf_pins zynq_ultra_ps_e_0/IIC_0] \
     [get_bd_intf_ports cam1_i2c]
-
 # ---------------------------------------------------------------------------
-# 3g.  Stage A capture path:
-#      CSI video_out (RAW10, 4 px/clk, per-pixel 10-bit fields, 5 B/beat)
-#        -> raw10_to_raw8 (drop 2 LSBs -> RAW8, 4 B/beat)
+# 3g.  Stage B capture path:
+#      CSI video_out (RAW10, 4 px/clk, 40 bits/beat)
+#        -> v_demosaic (RGB10, 4 px/clk, 120 bits/beat)
+#        -> AXI4-Stream subset converter (drop 2 LSBs/component -> RGB8, 96 bits)
 #        -> AXI4-Stream FIFO (elasticity against frmbuf/DDR back-pressure)
-#        -> v_frmbuf_wr (Y8, 640x480) -> S_AXI_HP0_FPD -> DDR
-#      video_out is NOT MIPI wire packing: pixels arrive as zero-padded 10-bit
-#      fields (same convention as PG286 demosaic inputs), so Stage B at 10-bit
-#      can connect demosaic directly; this module is the 8-bit down-converter.
+#        -> v_frmbuf_wr (RGB8, 640x480) -> S_AXI_HP0_FPD -> DDR
+#      Demosaic MAX_DATA_WIDTH applies to input and output, so RGB10 cannot be
+#      connected directly to the 8-bit frame buffer stream.
 # ---------------------------------------------------------------------------
-create_bd_cell -type module -reference raw10_to_raw8 raw10_to_raw8_0
+create_bd_cell -type ip -vlnv [find_ip v_demosaic] v_demosaic_0
+set_property -dict [list \
+    CONFIG.SAMPLES_PER_CLOCK {4}   \
+    CONFIG.MAX_DATA_WIDTH    {10}  \
+    CONFIG.MAX_COLS          {640} \
+    CONFIG.MAX_ROWS          {480} \
+    CONFIG.USE_URAM          {0}   \
+] [get_bd_cells v_demosaic_0]
 
-connect_bd_net [get_bd_pins mipi_csi2_rx_subsystem_0/video_out_tdata] \
-    [get_bd_pins raw10_to_raw8_0/s_axis_tdata]
-connect_bd_net [get_bd_pins mipi_csi2_rx_subsystem_0/video_out_tvalid] \
-    [get_bd_pins raw10_to_raw8_0/s_axis_tvalid]
-connect_bd_net [get_bd_pins raw10_to_raw8_0/s_axis_tready] \
-    [get_bd_pins mipi_csi2_rx_subsystem_0/video_out_tready]
-connect_bd_net [get_bd_pins mipi_csi2_rx_subsystem_0/video_out_tlast] \
-    [get_bd_pins raw10_to_raw8_0/s_axis_tlast]
-connect_bd_net [get_bd_pins mipi_csi2_rx_subsystem_0/video_out_tuser] \
-    [get_bd_pins raw10_to_raw8_0/s_axis_tuser]
+connect_bd_intf_net \
+    [get_bd_intf_pins mipi_csi2_rx_subsystem_0/video_out] \
+    [get_bd_intf_pins v_demosaic_0/s_axis_video]
 connect_bd_net [get_bd_pins zynq_ultra_ps_e_0/pl_clk0] \
-    [get_bd_pins raw10_to_raw8_0/clk]
+    [get_bd_pins v_demosaic_0/ap_clk]
 connect_bd_net [get_bd_pins proc_sys_reset_0/peripheral_aresetn] \
-    [get_bd_pins raw10_to_raw8_0/rst_n]
+    [get_bd_pins v_demosaic_0/ap_rst_n]
+
+# RGB10 stream order per pixel is {R[29:20],B[19:10],G[9:0]}.
+# Preserve that order while taking bits [9:2] of every 10-bit component.
+create_bd_cell -type ip -vlnv [find_ip axis_subset_converter] axis_subset_converter_0
+set_property -dict [list \
+    CONFIG.S_TDATA_NUM_BYTES {15} \
+    CONFIG.M_TDATA_NUM_BYTES {12} \
+    CONFIG.S_TUSER_WIDTH     {1}  \
+    CONFIG.M_TUSER_WIDTH     {1}  \
+    CONFIG.S_HAS_TLAST       {1}  \
+    CONFIG.M_HAS_TLAST       {1}  \
+    CONFIG.TDATA_REMAP {tdata[119:112],tdata[109:102],tdata[99:92],tdata[89:82],tdata[79:72],tdata[69:62],tdata[59:52],tdata[49:42],tdata[39:32],tdata[29:22],tdata[19:12],tdata[9:2]} \
+    CONFIG.TUSER_REMAP {tuser[0:0]} \
+    CONFIG.TLAST_REMAP {tlast[0]} \
+] [get_bd_cells axis_subset_converter_0]
+
+connect_bd_intf_net \
+    [get_bd_intf_pins v_demosaic_0/m_axis_video] \
+    [get_bd_intf_pins axis_subset_converter_0/S_AXIS]
+connect_bd_net [get_bd_pins zynq_ultra_ps_e_0/pl_clk0] \
+    [get_bd_pins axis_subset_converter_0/aclk]
+connect_bd_net [get_bd_pins proc_sys_reset_0/peripheral_aresetn] \
+    [get_bd_pins axis_subset_converter_0/aresetn]
 
 create_bd_cell -type ip -vlnv [find_ip axis_data_fifo] axis_data_fifo_0
 set_property -dict [list \
@@ -229,23 +245,15 @@ set_property -dict [list \
     CONFIG.HAS_TLAST        {1}    \
 ] [get_bd_cells axis_data_fifo_0]
 
-connect_bd_net [get_bd_pins raw10_to_raw8_0/m_axis_tdata] \
-    [get_bd_pins axis_data_fifo_0/s_axis_tdata]
-connect_bd_net [get_bd_pins raw10_to_raw8_0/m_axis_tvalid] \
-    [get_bd_pins axis_data_fifo_0/s_axis_tvalid]
-connect_bd_net [get_bd_pins axis_data_fifo_0/s_axis_tready] \
-    [get_bd_pins raw10_to_raw8_0/m_axis_tready]
-connect_bd_net [get_bd_pins raw10_to_raw8_0/m_axis_tlast] \
-    [get_bd_pins axis_data_fifo_0/s_axis_tlast]
-connect_bd_net [get_bd_pins raw10_to_raw8_0/m_axis_tuser] \
-    [get_bd_pins axis_data_fifo_0/s_axis_tuser]
-
+connect_bd_intf_net \
+    [get_bd_intf_pins axis_subset_converter_0/M_AXIS] \
+    [get_bd_intf_pins axis_data_fifo_0/S_AXIS]
 connect_bd_net [get_bd_pins zynq_ultra_ps_e_0/pl_clk0] \
     [get_bd_pins axis_data_fifo_0/s_axis_aclk]
 connect_bd_net [get_bd_pins proc_sys_reset_0/peripheral_aresetn] \
     [get_bd_pins axis_data_fifo_0/s_axis_aresetn]
 
-# --- Video Frame Buffer Write (Y8 mono: RAW8 Bayer bytes, stride 640) ---
+# --- Video Frame Buffer Write (RGB8, 640x480, stride 1920) ---
 create_bd_cell -type ip -vlnv [find_ip v_frmbuf_wr] v_frmbuf_wr_0
 set_property -dict [list \
     CONFIG.SAMPLES_PER_CLOCK             {4}   \
@@ -254,8 +262,8 @@ set_property -dict [list \
     CONFIG.MAX_ROWS                      {480} \
     CONFIG.AXIMM_DATA_WIDTH              {128} \
     CONFIG.C_M_AXI_MM_VIDEO_DATA_WIDTH   {128} \
-    CONFIG.HAS_Y8                        {1}   \
-    CONFIG.HAS_RGB8                      {0}   \
+    CONFIG.HAS_Y8                        {0}   \
+    CONFIG.HAS_RGB8                      {1}   \
     CONFIG.HAS_YUYV8                     {0}   \
     CONFIG.HAS_UYVY8                     {0}   \
 ] [get_bd_cells v_frmbuf_wr_0]
@@ -276,6 +284,15 @@ connect_bd_net [get_bd_pins zynq_ultra_ps_e_0/pl_clk0] \
     [get_bd_pins axi_interconnect_0/M01_ACLK]
 connect_bd_net [get_bd_pins proc_sys_reset_0/peripheral_aresetn] \
     [get_bd_pins axi_interconnect_0/M01_ARESETN]
+
+# Demosaic AXI-Lite control (M02 of the control interconnect)
+connect_bd_intf_net \
+    [get_bd_intf_pins axi_interconnect_0/M02_AXI] \
+    [get_bd_intf_pins v_demosaic_0/s_axi_CTRL]
+connect_bd_net [get_bd_pins zynq_ultra_ps_e_0/pl_clk0] \
+    [get_bd_pins axi_interconnect_0/M02_ACLK]
+connect_bd_net [get_bd_pins proc_sys_reset_0/peripheral_aresetn] \
+    [get_bd_pins axi_interconnect_0/M02_ARESETN]
 
 # --- Video memory path: frmbuf MM master -> HP0 -> DDR ---
 create_bd_cell -type ip -vlnv [find_ip axi_interconnect] axi_interconnect_1
@@ -334,6 +351,10 @@ assign_bd_address -offset 0xA0010000 -range 0x00010000 \
     -target_address_space [get_bd_addr_spaces zynq_ultra_ps_e_0/Data] \
     [get_bd_addr_segs v_frmbuf_wr_0/s_axi_CTRL/Reg] -force
 
+assign_bd_address -offset 0xA0020000 -range 0x00010000 \
+    -target_address_space [get_bd_addr_spaces zynq_ultra_ps_e_0/Data] \
+    [get_bd_addr_segs v_demosaic_0/s_axi_CTRL/Reg] -force
+
 # frmbuf video writes -> PS DDR via HP0 (frame buffers live in low DDR)
 set ddr_seg [get_bd_addr_segs -quiet zynq_ultra_ps_e_0/SAXIGP2/HP0_DDR_LOW]
 if {[llength $ddr_seg] == 0} {
@@ -360,6 +381,7 @@ save_bd_design
 puts "============================================================"
 puts " Project created cleanly at: $proj_dir/mipi_bringup.xpr"
 puts " PS I2C0 (EMIO) -> cam1_i2c, CAM1_CLK -> clk_out2, no ILA"
-puts " Stage A capture: CSI -> raw10_to_raw8 -> FIFO -> frmbuf(Y8)"
+puts " Stage B capture: CSI -> demosaic -> RGB10/RGB8 -> FIFO -> frmbuf(RGB8)"
 puts "   -> HP0 -> DDR; frmbuf IRQ -> pl_ps_irq0; CTRL @ 0xA0010000"
+puts "   Demosaic CTRL @ 0xA0020000; firmware must set 640x480 and Bayer phase"
 puts "============================================================"

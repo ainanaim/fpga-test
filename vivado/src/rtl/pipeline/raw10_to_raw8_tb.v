@@ -4,7 +4,8 @@
 // =============================================================================
 //  Drives known RAW10 pixel patterns (per-pixel 10-bit fields, 4 px/clk) with
 //  random source gaps and random sink back-pressure, and checks every accepted
-//  output beat: pixel values (>>2), tlast (every 160 beats = 640 px line) and
+//  output beat: pixel values (>>2) in component 0 of each 24-bit slot (other
+//  components zero), tlast (every 160 beats = 640 px line) and
 //  tuser (SOF every 640 beats = 4-line test frame). Any mismatch, loss or
 //  duplication fails the run.
 //
@@ -24,7 +25,7 @@ module raw10_to_raw8_tb;
     wire        s_tready;
     wire        s_tlast;
     wire        s_tuser;
-    wire [31:0] m_tdata;
+    wire [95:0] m_tdata;
     wire        m_tvalid;
     reg         m_tready = 0;
     wire        m_tlast;
@@ -90,10 +91,10 @@ module raw10_to_raw8_tb;
         if (rst_n && m_tvalid && m_tready) begin
             for (k = 0; k < 4; k = k + 1) begin
                 expect_byte = pixel(recv * 4 + k) >> 2;
-                if (m_tdata[k*8 +: 8] !== expect_byte) begin
+                if (m_tdata[k*24 +: 24] !== {16'b0, expect_byte}) begin
                     errors = errors + 1;
-                    $display("FAIL beat %0d pixel %0d: got %02x expected %02x",
-                             recv, k, m_tdata[k*8 +: 8], expect_byte);
+                    $display("FAIL beat %0d pixel %0d: got %06x expected %06x",
+                             recv, k, m_tdata[k*24 +: 24], {16'b0, expect_byte});
                 end
             end
             if (m_tlast !== ((recv % BEATS_LINE) == BEATS_LINE - 1)) begin
