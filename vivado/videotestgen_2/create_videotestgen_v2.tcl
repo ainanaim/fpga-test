@@ -116,13 +116,16 @@ connect_bd_net [get_bd_pins clk_wiz_0/locked]             [get_bd_pins rst_pl/dc
 
 # ======================= MIPI capture -> DDR =======================
 
-# ---------------- MIPI CSI-2 Rx (2-lane, RAW10, 4 px/clk, 400 Mbps) ----------------
+# ---------------- MIPI CSI-2 Rx (2-lane, RAW10, 4 px/clk, 450 Mbps) ----------------
+# 720p branch: DPY_LINE_RATE raised 400->450 to cover the OV5647 1080p/720p-mode
+# link freq (FULL = 218.75 MHz -> 437.5 Mbps/lane). HS_SETTLE (firmware) MUST be
+# retuned for this rate on board; VGA (~240 Mbps/lane) used 176.
 create_bd_cell -type ip -vlnv [find_ip mipi_csi2_rx_subsystem] mipi_csi2_rx_subsystem_0
 set_property -dict [list \
     CONFIG.CMN_NUM_LANES   {2}     \
     CONFIG.CMN_PXL_FORMAT  {RAW10} \
     CONFIG.CMN_NUM_PIXELS  {4}     \
-    CONFIG.DPY_LINE_RATE   {400}   \
+    CONFIG.DPY_LINE_RATE   {450}   \
     CONFIG.SupportLevel    {1}     \
 ] [get_bd_cells mipi_csi2_rx_subsystem_0]
 
@@ -140,12 +143,14 @@ create_bd_intf_port -mode Master -vlnv xilinx.com:interface:iic_rtl:1.0 cam1_i2c
 connect_bd_intf_net [get_bd_intf_pins zynq_ultra_ps_e_0/IIC_0] [get_bd_intf_ports cam1_i2c]
 
 # ---------------- Demosaic (RAW10 in, RGB10 out, 4 px/clk) ----------------
+# 720p branch: MAX_COLS/MAX_ROWS raised 640x480 -> 1280x720 for higher-res capture.
+# Runtime width/height (firmware FB_W/FB_H) must be <= these and width % 4 == 0.
 create_bd_cell -type ip -vlnv [find_ip v_demosaic] v_demosaic_0
 set_property -dict [list \
     CONFIG.SAMPLES_PER_CLOCK {4}   \
     CONFIG.MAX_DATA_WIDTH    {10}  \
-    CONFIG.MAX_COLS          {640} \
-    CONFIG.MAX_ROWS          {480} \
+    CONFIG.MAX_COLS          {1280} \
+    CONFIG.MAX_ROWS          {720} \
     CONFIG.USE_URAM          {0}   \
 ] [get_bd_cells v_demosaic_0]
 connect_bd_intf_net [get_bd_intf_pins mipi_csi2_rx_subsystem_0/video_out] [get_bd_intf_pins v_demosaic_0/s_axis_video]
