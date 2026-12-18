@@ -83,8 +83,8 @@ set_property -dict [list \
     CONFIG.PSU__CRF_APB__TOPSW_MAIN_CTRL__SRCSEL    {APLL} \
     CONFIG.PSU__DISPLAYPORT__PERIPHERAL__ENABLE  {1}   \
     CONFIG.PSU__DPAUX__PERIPHERAL__IO            {MIO 27 .. 30} \
-    CONFIG.PSU__DP__LANE_SEL                     {Dual Lower}  \
-    CONFIG.PSU__DP__REF_CLK_SEL                  {Ref Clk0}     \
+    CONFIG.PSU__DP__LANE_SEL                     {Dual Higher}  \
+    CONFIG.PSU__DP__REF_CLK_SEL                  {Ref Clk2}     \
     CONFIG.PSU__DP__REF_CLK_FREQ                 {27}  \
     CONFIG.PSU__USE__VIDEO                       {0}   \
     CONFIG.PSU__CRF_APB__DP_VIDEO_REF_CTRL__SRCSEL  {VPLL} \
