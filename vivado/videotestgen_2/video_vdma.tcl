@@ -78,6 +78,9 @@ set_property -dict [list \
 
 # DDR preset applied ALONE (see v2 comment about deferred preset expansion)
 set_property CONFIG.SUBPRESET1 {DDR4_MICRON_MT40A256M16GE_083E} [get_bd_cells zynq_ultra_ps_e_0]
+# The DDR preset resets PL0_REF_CTRL back to its default, so re-assert 100 MHz
+# here or clk_wiz_pix's MMCM won't lock at 148.5 (monitor shows No Signal).
+set_property CONFIG.PSU__CRL_APB__PL0_REF_CTRL__FREQMHZ $pl_mhz [get_bd_cells zynq_ultra_ps_e_0]
 
 # ---------------- Resets / clocks ----------------
 create_bd_cell -type ip -vlnv [find_ip proc_sys_reset] rst_pl
@@ -144,11 +147,12 @@ connect_bd_intf_net [get_bd_intf_pins mipi_csi2_rx_subsystem_0/video_out] [get_b
 connect_bd_net [get_bd_pins zynq_ultra_ps_e_0/pl_clk0]    [get_bd_pins v_demosaic_0/ap_clk]
 connect_bd_net [get_bd_pins rst_pl/peripheral_aresetn]    [get_bd_pins v_demosaic_0/ap_rst_n]
 
-# RGB10 -> RGB8, 15 bytes -> 12 bytes (same remap as the known-good design).
-# If green/blue look swapped on the DP screen, use the alternate remap below.
+# RGB10 -> RGB8, 15 bytes -> 12 bytes. swap_gb=1 (Option B, 2026-12-22):
+# G/B-swapped remap with ALL 4 pixels swapped (no 4-px striping); the
+# slice_r/g/b live-bus mapping stays untouched. Set 0 to revert.
 set remap_keep {tdata[119:112],tdata[109:102],tdata[99:92],tdata[89:82],tdata[79:72],tdata[69:62],tdata[59:52],tdata[49:42],tdata[39:32],tdata[29:22],tdata[19:12],tdata[9:2]}
 set remap_swap {tdata[119:112],tdata[99:92],tdata[109:102],tdata[89:82],tdata[69:62],tdata[79:72],tdata[59:52],tdata[39:32],tdata[49:42],tdata[29:22],tdata[9:2],tdata[19:12]}
-set swap_gb 0
+set swap_gb 1
 create_bd_cell -type ip -vlnv [find_ip axis_subset_converter] axis_subset_converter_0
 set_property -dict [list \
     CONFIG.S_TDATA_NUM_BYTES {15} CONFIG.M_TDATA_NUM_BYTES {12} \
@@ -189,9 +193,12 @@ set_if axi_vdma_0 CONFIG.c_use_s2mm_fsync    {0}
 set_if axi_vdma_0 CONFIG.c_use_mm2s_fsync    {0}
 
 connect_bd_intf_net [get_bd_intf_pins axis_data_fifo_0/M_AXIS] [get_bd_intf_pins axi_vdma_0/S_AXIS_S2MM]
-foreach p {s_axi_lite_aclk m_axi_s2mm_aclk s_axis_s2mm_aclk m_axi_mm2s_aclk} {
+foreach p {s_axi_lite_aclk m_axi_s2mm_aclk s_axis_s2mm_aclk} {
     connect_bd_net [get_bd_pins zynq_ultra_ps_e_0/pl_clk0] [get_bd_pins axi_vdma_0/$p]
 }
+# MM clock >= stream clock: run the MM2S memory side on the pixel clock too
+# (148.5 >= 148.5); an explicit axi_clock_converter bridges it to axi_ic_mem.
+connect_bd_net [get_bd_pins clk_wiz_pix/clk_out1]      [get_bd_pins axi_vdma_0/m_axi_mm2s_aclk]
 connect_bd_net [get_bd_pins clk_wiz_pix/clk_out1]      [get_bd_pins axi_vdma_0/m_axis_mm2s_aclk]
 connect_bd_net [get_bd_pins rst_pl/peripheral_aresetn] [get_bd_pins axi_vdma_0/axi_resetn]
 # Genlock frame-pointer loopback (Gray-coded, safe across the two clock domains)
@@ -205,7 +212,15 @@ foreach {o i} {s2mm_frame_ptr_out mm2s_frame_ptr_in mm2s_frame_ptr_out s2mm_fram
 create_bd_cell -type ip -vlnv [find_ip axi_interconnect] axi_ic_mem
 set_property -dict [list CONFIG.NUM_SI {2} CONFIG.NUM_MI {1}] [get_bd_cells axi_ic_mem]
 connect_bd_intf_net [get_bd_intf_pins axi_vdma_0/M_AXI_S2MM] [get_bd_intf_pins axi_ic_mem/S00_AXI]
-connect_bd_intf_net [get_bd_intf_pins axi_vdma_0/M_AXI_MM2S] [get_bd_intf_pins axi_ic_mem/S01_AXI]
+# MM2S runs on the pixel clock, axi_ic_mem on pl_clk0: explicit CDC (the
+# interconnect does not auto-insert one on S01 here).
+create_bd_cell -type ip -vlnv [find_ip axi_clock_converter] axi_cc_mm2s
+connect_bd_intf_net [get_bd_intf_pins axi_vdma_0/M_AXI_MM2S] [get_bd_intf_pins axi_cc_mm2s/S_AXI]
+connect_bd_intf_net [get_bd_intf_pins axi_cc_mm2s/M_AXI]     [get_bd_intf_pins axi_ic_mem/S01_AXI]
+connect_bd_net [get_bd_pins clk_wiz_pix/clk_out1]        [get_bd_pins axi_cc_mm2s/s_axi_aclk]
+connect_bd_net [get_bd_pins rst_pix/peripheral_aresetn]  [get_bd_pins axi_cc_mm2s/s_axi_aresetn]
+connect_bd_net [get_bd_pins zynq_ultra_ps_e_0/pl_clk0]   [get_bd_pins axi_cc_mm2s/m_axi_aclk]
+connect_bd_net [get_bd_pins rst_pl/peripheral_aresetn]   [get_bd_pins axi_cc_mm2s/m_axi_aresetn]
 connect_bd_intf_net [get_bd_intf_pins axi_ic_mem/M00_AXI]    [get_bd_intf_pins zynq_ultra_ps_e_0/S_AXI_HP0_FPD]
 foreach p {ACLK S00_ACLK S01_ACLK M00_ACLK} {
     connect_bd_net [get_bd_pins zynq_ultra_ps_e_0/pl_clk0] [get_bd_pins axi_ic_mem/$p]
@@ -235,8 +250,10 @@ connect_bd_net [get_bd_pins clk_wiz_pix/clk_out1]               [get_bd_pins v_t
 connect_bd_net [get_bd_pins const_one/dout]                     [get_bd_pins v_tc_0/clken]
 connect_bd_net [get_bd_pins zynq_ultra_ps_e_0/pl_clk0]          [get_bd_pins v_tc_0/s_axi_aclk]
 connect_bd_net [get_bd_pins rst_pl/peripheral_aresetn]          [get_bd_pins v_tc_0/s_axi_aresetn]
-connect_bd_net [get_bd_pins zynq_ultra_ps_e_0/pl_clk0]          [get_bd_pins v_axi4s_vid_out_0/aclk]
-connect_bd_net [get_bd_pins rst_pl/peripheral_aresetn]          [get_bd_pins v_axi4s_vid_out_0/aresetn]
+# Stream input must share the VDMA MM2S stream clock domain; at 1 px/clk it
+# must also sustain the 148.5 Mpix/s pixel rate, so aclk = pixel clock.
+connect_bd_net [get_bd_pins clk_wiz_pix/clk_out1]               [get_bd_pins v_axi4s_vid_out_0/aclk]
+connect_bd_net [get_bd_pins rst_pix/peripheral_aresetn]         [get_bd_pins v_axi4s_vid_out_0/aresetn]
 connect_bd_net [get_bd_pins const_one/dout]                     [get_bd_pins v_axi4s_vid_out_0/aclken]
 connect_bd_net [get_bd_pins clk_wiz_pix/clk_out1]               [get_bd_pins v_axi4s_vid_out_0/vid_io_out_clk]
 connect_bd_net [get_bd_pins const_one/dout]                     [get_bd_pins v_axi4s_vid_out_0/vid_io_out_ce]
