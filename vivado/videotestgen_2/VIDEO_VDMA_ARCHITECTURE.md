@@ -102,9 +102,11 @@ Control paths (not pixel paths):
 - `v_demosaic_0`: 4 ppc, 10-bit, MAX 640×480, `USE_URAM=0` (CG part has no
   UltraRAM).
 - `axis_subset_converter_0`: 15 B → 12 B, takes bits [9:2] of each component;
-  **`swap_gb=1`** (Option B, 2026-12-22) selects the G/B-swapped remap — all
-  4 pixels per beat swapped, so no 4-px vertical striping; the slice_r/g/b
-  live-bus mapping is untouched. Set 0 to revert to the keep remap.
+  **`swap_gb=0`** (keep remap). Demosaic and vid_out share the Xilinx RBG
+  stream convention and the VDMA is byte-transparent, so no swap is needed.
+  Option B (`swap_gb=1`, G/B-swapped remap) was tried and reverted
+  2026-12-22 — it scrambled colors (pink↔green). If a G/B swap ever shows
+  up, fix it at the slice_g/slice_b live-bus mapping, not in the remap.
 - `axis_data_fifo_0`: 12 B wide, depth 4096, TUSER/TLAST.
 
 ### 3.3 AXI VDMA (the v3 centerpiece)

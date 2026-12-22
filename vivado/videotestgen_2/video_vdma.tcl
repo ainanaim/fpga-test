@@ -147,12 +147,13 @@ connect_bd_intf_net [get_bd_intf_pins mipi_csi2_rx_subsystem_0/video_out] [get_b
 connect_bd_net [get_bd_pins zynq_ultra_ps_e_0/pl_clk0]    [get_bd_pins v_demosaic_0/ap_clk]
 connect_bd_net [get_bd_pins rst_pl/peripheral_aresetn]    [get_bd_pins v_demosaic_0/ap_rst_n]
 
-# RGB10 -> RGB8, 15 bytes -> 12 bytes. swap_gb=1 (Option B, 2026-12-22):
-# G/B-swapped remap with ALL 4 pixels swapped (no 4-px striping); the
-# slice_r/g/b live-bus mapping stays untouched. Set 0 to revert.
+# RGB10 -> RGB8, 15 bytes -> 12 bytes. Keep remap (swap_gb=0): demosaic and
+# vid_out share the Xilinx RBG stream convention and the VDMA is byte-
+# transparent, so no swap is needed. Option B (swap_gb=1) was tried and
+# reverted 2026-12-22 -- it scrambled colors (pink<->green).
 set remap_keep {tdata[119:112],tdata[109:102],tdata[99:92],tdata[89:82],tdata[79:72],tdata[69:62],tdata[59:52],tdata[49:42],tdata[39:32],tdata[29:22],tdata[19:12],tdata[9:2]}
 set remap_swap {tdata[119:112],tdata[99:92],tdata[109:102],tdata[89:82],tdata[69:62],tdata[79:72],tdata[59:52],tdata[39:32],tdata[49:42],tdata[29:22],tdata[9:2],tdata[19:12]}
-set swap_gb 1
+set swap_gb 0
 create_bd_cell -type ip -vlnv [find_ip axis_subset_converter] axis_subset_converter_0
 set_property -dict [list \
     CONFIG.S_TDATA_NUM_BYTES {15} CONFIG.M_TDATA_NUM_BYTES {12} \
