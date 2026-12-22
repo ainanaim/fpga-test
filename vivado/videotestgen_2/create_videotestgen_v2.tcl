@@ -73,8 +73,8 @@ set_property -dict [list \
     CONFIG.PSU__CRF_APB__TOPSW_MAIN_CTRL__SRCSEL    {APLL} \
     CONFIG.PSU__DISPLAYPORT__PERIPHERAL__ENABLE  {1}   \
     CONFIG.PSU__DPAUX__PERIPHERAL__IO            {MIO 27 .. 30} \
-    CONFIG.PSU__DP__LANE_SEL                     {Dual Lower}  \
-    CONFIG.PSU__DP__REF_CLK_SEL                  {Ref Clk0}     \
+    CONFIG.PSU__DP__LANE_SEL                     {Dual Higher}  \
+    CONFIG.PSU__DP__REF_CLK_SEL                  {Ref Clk2}     \
     CONFIG.PSU__DP__REF_CLK_FREQ                 {27}  \
     CONFIG.PSU__USE__VIDEO                       {0}   \
     CONFIG.PSU__CRF_APB__DP_VIDEO_REF_CTRL__SRCSEL  {VPLL} \
@@ -187,7 +187,7 @@ connect_bd_intf_net [get_bd_intf_pins axis_subset_converter_0/M_AXIS] [get_bd_in
 connect_bd_net [get_bd_pins zynq_ultra_ps_e_0/pl_clk0] [get_bd_pins axis_data_fifo_0/s_axis_aclk]
 connect_bd_net [get_bd_pins rst_pl/peripheral_aresetn] [get_bd_pins axis_data_fifo_0/s_axis_aresetn]
 
-# ---------------- Frame Buffer Write (RGBX8 memory, 640x480 window; stride 7680
+# ---------------- Frame Buffer Write (RGBX8 memory, 1920x1080 window; stride 7680
 #                  and buffer address are firmware runtime values) ----------------
 create_bd_cell -type ip -vlnv [find_ip v_frmbuf_wr] v_frmbuf_wr_0
 set_property -dict [list \

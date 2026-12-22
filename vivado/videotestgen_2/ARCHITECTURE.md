@@ -32,7 +32,7 @@ the frmbuf writes the camera image into a window of that same buffer
    v
  [PS] AVBuf blender (non-live graphics, RGBA8888, global alpha 0xFF)
    v
- [PS] DisplayPort TX (Dual Lower lanes, Ref Clk0 27 MHz) -> miniDP -> monitor
+ [PS] DisplayPort TX (Dual Higher lanes, Ref Clk2 27 MHz) -> miniDP -> monitor
 ```
 
 Control paths (not pixel paths):
@@ -63,10 +63,13 @@ Control paths (not pixel paths):
 - UART1 MIO 24–25; I2C0 **EMIO**; SD1 MIO 46–51 + CD MIO 45 (BOOT.bin).
 - DDR4: `SUBPRESET1 = DDR4_MICRON_MT40A256M16GE_083E`, 64-bit bus, 2400R
   (4 Gbit ×16 components → 2 GB; HP0_DDR_LOW = 0x0–0x7FFFFFFF).
-- DisplayPort: enabled, DPAUX MIO 27–30, **`DP__LANE_SEL = Dual Lower`,
-  `DP__REF_CLK_SEL = Ref Clk0`, 27 MHz** (board-correct GT routing —
-  user-confirmed 2026-12-04; older TPG Tcl's "Dual Higher / Ref Clk2" is WRONG
-  for this board), `USE__VIDEO = 0` (no PL live-video input),
+- DisplayPort: enabled, DPAUX MIO 27–30, **`DP__LANE_SEL = Dual Higher`,
+  `DP__REF_CLK_SEL = Ref Clk2`, 27 MHz** (board-correct GT routing — PROVEN
+  2026-12-18 by psu_init serdes diff + A/B boot tests, see
+  vitis_files `DP_NO_SIGNAL_DEBUG_LOG.md` u22–u25; the 2026-12-04
+  "Dual Lower / Ref Clk0 user-confirmed" claim was WRONG and caused the
+  Dec 4–18 No-Signal issue: Dual Lower leaves DP lane 1 on an unconnected
+  GTR lane), `USE__VIDEO = 0` (no PL live-video input),
   DP_VIDEO_REF = 148.5 MHz / VPLL, DP_AUDIO/DP_STC = RPLL.
 
 ### 3.2 MIPI CSI-2 Rx subsystem (includes D-PHY)
@@ -139,7 +142,8 @@ row 0/col 0 (latency-loopback mode, `app.h LATENCY_LOOPBACK_ENABLE`).
    DPDMA + AVBuf graphics format both RGBA8888.
 6. Sensor table (2-lane RAW10, ~240 Mbps/lane) ↔ CSI lanes/format;
    coupled HTS=1852/VTS=893/inc 0x35 combo; crop ↔ Bayer phase coupled.
-7. DP lane/ref-clk preset must match board GT routing (Dual Lower / Ref Clk0).
+7. DP lane/ref-clk preset must match board GT routing (**Dual Higher / Ref Clk2**,
+   proven 2026-12-18; the earlier "Dual Lower / Ref Clk0" note was wrong).
 
 ## 6. Design decisions and known characteristics
 
