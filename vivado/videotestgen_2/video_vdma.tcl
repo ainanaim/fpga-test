@@ -327,26 +327,30 @@ connect_bd_net [get_bd_pins axi_vdma_0/mm2s_introut] [get_bd_pins irq_cat/In1]
 connect_bd_net [get_bd_pins irq_cat/dout]            [get_bd_pins zynq_ultra_ps_e_0/pl_ps_irq0]
 
 # ---------------- Debug ILA (pixel domain, gtaylormb ila_1 template) ----------------
-# probe0 underflow, probe1 locked, probe2 v_tc fsync, probe3 hsync,
-# probe4 vsync, probe5 de, probe6 status[31:0]. Trigger on !locked or underflow.
+# BASIC license allows max 5 probes/ILA, so pack the 1-bit flags into probe0[5:0]:
+# [0] underflow, [1] locked, [2] v_tc fsync, [3] hsync, [4] vsync, [5] de;
+# probe1 = status[31:0]. Trigger on probe0[0]==1 or probe0[1]==0.
+create_bd_cell -type ip -vlnv [find_ip xlconcat] ila_cat
+set_property CONFIG.NUM_PORTS {6} [get_bd_cells ila_cat]
+connect_bd_net [get_bd_pins v_axi4s_vid_out_0/underflow]        [get_bd_pins ila_cat/In0]
+connect_bd_net [get_bd_pins v_axi4s_vid_out_0/locked]           [get_bd_pins ila_cat/In1]
+if {[has_pin v_tc_0/fsync_out]} {
+    connect_bd_net [get_bd_pins v_tc_0/fsync_out]               [get_bd_pins ila_cat/In2]
+} else {
+    connect_bd_net [get_bd_pins const_one/dout]                 [get_bd_pins ila_cat/In2]
+}
+connect_bd_net [get_bd_pins v_axi4s_vid_out_0/vid_hsync]        [get_bd_pins ila_cat/In3]
+connect_bd_net [get_bd_pins v_axi4s_vid_out_0/vid_vsync]        [get_bd_pins ila_cat/In4]
+connect_bd_net [get_bd_pins v_axi4s_vid_out_0/vid_active_video] [get_bd_pins ila_cat/In5]
 create_bd_cell -type ip -vlnv [find_ip ila] ila_pix
 set_property -dict [list \
     CONFIG.C_ENABLE_ILA_AXI_MON {false} CONFIG.C_MONITOR_TYPE {Native} \
-    CONFIG.C_INPUT_PIPE_STAGES {1} CONFIG.C_NUM_OF_PROBES {7} \
-    CONFIG.C_PROBE6_WIDTH {32} \
+    CONFIG.C_INPUT_PIPE_STAGES {1} CONFIG.C_NUM_OF_PROBES {2} \
+    CONFIG.C_PROBE0_WIDTH {6} CONFIG.C_PROBE1_WIDTH {32} \
 ] [get_bd_cells ila_pix]
 connect_bd_net [get_bd_pins clk_wiz_pix/clk_out1]               [get_bd_pins ila_pix/clk]
-connect_bd_net [get_bd_pins v_axi4s_vid_out_0/underflow]        [get_bd_pins ila_pix/probe0]
-connect_bd_net [get_bd_pins v_axi4s_vid_out_0/locked]           [get_bd_pins ila_pix/probe1]
-if {[has_pin v_tc_0/fsync_out]} {
-    connect_bd_net [get_bd_pins v_tc_0/fsync_out]               [get_bd_pins ila_pix/probe2]
-} else {
-    connect_bd_net [get_bd_pins const_one/dout]                 [get_bd_pins ila_pix/probe2]
-}
-connect_bd_net [get_bd_pins v_axi4s_vid_out_0/vid_hsync]        [get_bd_pins ila_pix/probe3]
-connect_bd_net [get_bd_pins v_axi4s_vid_out_0/vid_vsync]        [get_bd_pins ila_pix/probe4]
-connect_bd_net [get_bd_pins v_axi4s_vid_out_0/vid_active_video] [get_bd_pins ila_pix/probe5]
-connect_bd_net [get_bd_pins v_axi4s_vid_out_0/status]           [get_bd_pins ila_pix/probe6]
+connect_bd_net [get_bd_pins ila_cat/dout]                       [get_bd_pins ila_pix/probe0]
+connect_bd_net [get_bd_pins v_axi4s_vid_out_0/status]           [get_bd_pins ila_pix/probe1]
 
 # ---------------- Address map ----------------
 assign_bd_address -offset 0xA0000000 -range 0x00010000 \
