@@ -1,17 +1,23 @@
 # =============================================================================
-#  create_videotestgen_v3.tcl   --  ALINX AXU2CGB-E  (xczu2cg-sfvc784-1-e)
+#  video_vdma.tcl (create_videotestgen_v3)  --  ALINX AXU2CGB-E (xczu2cg-sfvc784-1-e)
+#  1080p + 10-bit variant (feature/ov5647-1080p-10bit), after gtaylormb's
+#  ultra96v2_imx219_to_displayport recipe.
 #
-#  OV5647 -> CSI-2 -> demosaic -> RGB8 4px/clk -> FIFO -> VDMA S2MM -> DDR
-#         -> VDMA MM2S (1px/clk, GENLOCKED to S2MM) -> axi4s_vid_out + v_tc
-#         -> PS dp_live_video_in -> blender (video layer, LIVE) -> miniDP
+#  OV5647 1920x1080 -> CSI-2 (1px/clk RAW10) -> demosaic RGB10 1px/clk -> FIFO
+#         -> VDMA S2MM (32-bit stream, 10-bit packed, 4 B/px) -> DDR
+#         -> VDMA MM2S (32-bit stream, 1px/clk, GENLOCKED to S2MM)
+#         -> axi4s_vid_out (axis 10 / native 12 -> 36-bit vid_data DIRECT)
+#         + v_tc -> PS dp_live_video_in (RGB_10BPC) -> blender (LIVE) -> miniDP
 #
+#  No axis_subset_converter (10-bit kept end-to-end), no xlslice/xlconcat
+#  (native width 12 builds the UG1085 36-bit word). DP link MSA stays 8 BPC.
 #  DPDMA: PS hard IP, not in this BD, not programmed, unused.
 #  Genlock: S2MM = master, MM2S = slave, 4 frame stores (triple-buffer+).
-#  Capture chain unchanged (4 px/clk); only MM2S stream width makes it 1 px/clk.
+#  ILA on the pixel domain: vid_out locked/underflow/status + syncs.
 # =============================================================================
 
 set script_dir [file dirname [file normalize [info script]]]
-set proj_dir "C:/fpga/videotestgen_v3"
+set proj_dir "C:/fpga/videotestgen_v3_1080p10b"
 set part     xczu2cg-sfvc784-1-e
 set pl_mhz   100
 set pix_mhz  148.500     ;# 1920x1080@60. Use 25.175 for 640x480@60 if you prefer.
@@ -31,7 +37,7 @@ proc set_if {cell prop val} {
 }
 proc has_pin {p} { expr {[llength [get_bd_pins -quiet $p]] > 0} }
 
-create_project videotestgen_v3 $proj_dir -part $part -force
+create_project videotestgen_v3_1080p10b $proj_dir -part $part -force
 create_bd_design "vtg_bd"
 
 # ---------------- Zynq PS (DP enabled, LIVE VIDEO interface enabled) ----------------
@@ -123,11 +129,11 @@ connect_bd_net [get_bd_pins clk_wiz_pix/locked]     [get_bd_pins rst_pix/dcm_loc
 create_bd_cell -type ip -vlnv [find_ip xlconstant] const_one
 set_property -dict [list CONFIG.CONST_WIDTH {1} CONFIG.CONST_VAL {1}] [get_bd_cells const_one]
 
-# ---------------- MIPI capture chain (UNCHANGED, 4 px/clk) ----------------
+# ---------------- MIPI capture chain (1080p, 10-bit, 1 px/clk) ----------------
 create_bd_cell -type ip -vlnv [find_ip mipi_csi2_rx_subsystem] mipi_csi2_rx_subsystem_0
 set_property -dict [list \
     CONFIG.CMN_NUM_LANES {2} CONFIG.CMN_PXL_FORMAT {RAW10} \
-    CONFIG.CMN_NUM_PIXELS {4} CONFIG.DPY_LINE_RATE {400} CONFIG.SupportLevel {1} \
+    CONFIG.CMN_NUM_PIXELS {1} CONFIG.DPY_LINE_RATE {450} CONFIG.SupportLevel {1} \
 ] [get_bd_cells mipi_csi2_rx_subsystem_0]
 create_bd_intf_port -mode Slave -vlnv xilinx.com:interface:mipi_phy_rtl:1.0 mipi_phy_if
 connect_bd_intf_net [get_bd_intf_pins mipi_csi2_rx_subsystem_0/mipi_phy_if] [get_bd_intf_ports mipi_phy_if]
@@ -141,35 +147,20 @@ create_bd_intf_port -mode Master -vlnv xilinx.com:interface:iic_rtl:1.0 cam1_i2c
 connect_bd_intf_net [get_bd_intf_pins zynq_ultra_ps_e_0/IIC_0] [get_bd_intf_ports cam1_i2c]
 
 create_bd_cell -type ip -vlnv [find_ip v_demosaic] v_demosaic_0
-set_property -dict [list CONFIG.SAMPLES_PER_CLOCK {4} CONFIG.MAX_DATA_WIDTH {10} \
-    CONFIG.MAX_COLS {640} CONFIG.MAX_ROWS {480} CONFIG.USE_URAM {0}] [get_bd_cells v_demosaic_0]
+set_property -dict [list CONFIG.SAMPLES_PER_CLOCK {1} CONFIG.MAX_DATA_WIDTH {10} \
+    CONFIG.MAX_COLS {1920} CONFIG.MAX_ROWS {1080} CONFIG.USE_URAM {0}] [get_bd_cells v_demosaic_0]
 connect_bd_intf_net [get_bd_intf_pins mipi_csi2_rx_subsystem_0/video_out] [get_bd_intf_pins v_demosaic_0/s_axis_video]
 connect_bd_net [get_bd_pins zynq_ultra_ps_e_0/pl_clk0]    [get_bd_pins v_demosaic_0/ap_clk]
 connect_bd_net [get_bd_pins rst_pl/peripheral_aresetn]    [get_bd_pins v_demosaic_0/ap_rst_n]
 
-# RGB10 -> RGB8, 15 bytes -> 12 bytes. Keep remap (swap_gb=0): demosaic and
-# vid_out share the Xilinx RBG stream convention and the VDMA is byte-
-# transparent, so no swap is needed. Option B (swap_gb=1) was tried and
-# reverted 2026-12-22 -- it scrambled colors (pink<->green).
-set remap_keep {tdata[119:112],tdata[109:102],tdata[99:92],tdata[89:82],tdata[79:72],tdata[69:62],tdata[59:52],tdata[49:42],tdata[39:32],tdata[29:22],tdata[19:12],tdata[9:2]}
-set remap_swap {tdata[119:112],tdata[99:92],tdata[109:102],tdata[89:82],tdata[69:62],tdata[79:72],tdata[59:52],tdata[39:32],tdata[49:42],tdata[29:22],tdata[9:2],tdata[19:12]}
-set swap_gb 0
-create_bd_cell -type ip -vlnv [find_ip axis_subset_converter] axis_subset_converter_0
-set_property -dict [list \
-    CONFIG.S_TDATA_NUM_BYTES {15} CONFIG.M_TDATA_NUM_BYTES {12} \
-    CONFIG.S_TUSER_WIDTH {1} CONFIG.M_TUSER_WIDTH {1} \
-    CONFIG.S_HAS_TLAST {1} CONFIG.M_HAS_TLAST {1} \
-    CONFIG.TDATA_REMAP [expr {$swap_gb ? $remap_swap : $remap_keep}] \
-    CONFIG.TUSER_REMAP {tuser[0:0]} CONFIG.TLAST_REMAP {tlast[0]} \
-] [get_bd_cells axis_subset_converter_0]
-connect_bd_intf_net [get_bd_intf_pins v_demosaic_0/m_axis_video] [get_bd_intf_pins axis_subset_converter_0/S_AXIS]
-connect_bd_net [get_bd_pins zynq_ultra_ps_e_0/pl_clk0] [get_bd_pins axis_subset_converter_0/aclk]
-connect_bd_net [get_bd_pins rst_pl/peripheral_aresetn] [get_bd_pins axis_subset_converter_0/aresetn]
-
+# 10-bit kept end-to-end (gtaylormb recipe): demosaic RGB10 1px/clk = 30-bit
+# payload in a 32-bit beat goes straight to the FIFO/VDMA -- no RGB10->RGB8
+# subset converter. vid_out native width 12 carries the 10-bit components
+# MSB-aligned to the PS bus, so the old swap_gb question is moot.
 create_bd_cell -type ip -vlnv [find_ip axis_data_fifo] axis_data_fifo_0
-set_property -dict [list CONFIG.TDATA_NUM_BYTES {12} CONFIG.FIFO_DEPTH {4096} \
+set_property -dict [list CONFIG.TDATA_NUM_BYTES {4} CONFIG.FIFO_DEPTH {4096} \
     CONFIG.TUSER_WIDTH {1} CONFIG.HAS_TLAST {1}] [get_bd_cells axis_data_fifo_0]
-connect_bd_intf_net [get_bd_intf_pins axis_subset_converter_0/M_AXIS] [get_bd_intf_pins axis_data_fifo_0/S_AXIS]
+connect_bd_intf_net [get_bd_intf_pins v_demosaic_0/m_axis_video] [get_bd_intf_pins axis_data_fifo_0/S_AXIS]
 connect_bd_net [get_bd_pins zynq_ultra_ps_e_0/pl_clk0] [get_bd_pins axis_data_fifo_0/s_axis_aclk]
 connect_bd_net [get_bd_pins rst_pl/peripheral_aresetn] [get_bd_pins axis_data_fifo_0/s_axis_aresetn]
 
@@ -181,8 +172,8 @@ set_property -dict [list \
     CONFIG.c_include_s2mm            {1}   \
     CONFIG.c_m_axi_s2mm_data_width   {128} \
     CONFIG.c_m_axi_mm2s_data_width   {128} \
-    CONFIG.c_s_axis_s2mm_tdata_width {96}  \
-    CONFIG.c_m_axis_mm2s_tdata_width {24}  \
+    CONFIG.c_s_axis_s2mm_tdata_width {32}  \
+    CONFIG.c_m_axis_mm2s_tdata_width {32}  \
     CONFIG.c_num_fstores             {4}   \
     CONFIG.c_s2mm_linebuffer_depth   {2048} \
     CONFIG.c_mm2s_linebuffer_depth   {2048} \
@@ -238,10 +229,12 @@ set_if v_tc_0 CONFIG.VIDEO_MODE {1080p}
 # GUI check: Generator ON, Detector OFF, 1920x1080, fsync off.
 
 create_bd_cell -type ip -vlnv [find_ip v_axi4s_vid_out] v_axi4s_vid_out_0
+# axis 10 / native 12 at 1 ppc: vid_data is exactly 36 bits, UG1085 RGB 10/30
+# live format, wired DIRECTLY to dp_live_video_in_pixel1 (no slice/concat).
 set_if v_axi4s_vid_out_0 CONFIG.C_HAS_ASYNC_CLK          {1}
 set_if v_axi4s_vid_out_0 CONFIG.C_PIXELS_PER_CLOCK       {1}
-set_if v_axi4s_vid_out_0 CONFIG.C_NATIVE_COMPONENT_WIDTH {8}
-set_if v_axi4s_vid_out_0 CONFIG.C_S_AXIS_COMPONENT_WIDTH {8}
+set_if v_axi4s_vid_out_0 CONFIG.C_NATIVE_COMPONENT_WIDTH {12}
+set_if v_axi4s_vid_out_0 CONFIG.C_S_AXIS_COMPONENT_WIDTH {10}
 set_if v_axi4s_vid_out_0 CONFIG.C_VTG_MASTER_SLAVE       {0}
 
 connect_bd_intf_net [get_bd_intf_pins axi_vdma_0/M_AXIS_MM2S]   [get_bd_intf_pins v_axi4s_vid_out_0/video_in]
@@ -260,30 +253,14 @@ connect_bd_net [get_bd_pins clk_wiz_pix/clk_out1]               [get_bd_pins v_a
 connect_bd_net [get_bd_pins const_one/dout]                     [get_bd_pins v_axi4s_vid_out_0/vid_io_out_ce]
 connect_bd_net [get_bd_pins rst_pix/peripheral_reset]           [get_bd_pins v_axi4s_vid_out_0/vid_io_out_reset]
 
-# ---------------- 24-bit RGB -> PS 36-bit live video bus ----------------
-# UG1085 live format, RGB 8/24: R=[35:28], G=[23:16], B=[11:4], low 4 bits zero.
-foreach {n hi lo} {slice_r 23 16 slice_g 15 8 slice_b 7 0} {
-    create_bd_cell -type ip -vlnv [find_ip xlslice] $n
-    set_property -dict [list CONFIG.DIN_WIDTH {24} CONFIG.DIN_FROM $hi CONFIG.DIN_TO $lo \
-        CONFIG.DOUT_WIDTH {8}] [get_bd_cells $n]
-    connect_bd_net [get_bd_pins v_axi4s_vid_out_0/vid_data] [get_bd_pins $n/Din]
-}
-create_bd_cell -type ip -vlnv [find_ip xlconstant] const_zero4
-set_property -dict [list CONFIG.CONST_WIDTH {4} CONFIG.CONST_VAL {0}] [get_bd_cells const_zero4]
-create_bd_cell -type ip -vlnv [find_ip xlconcat] pix_concat
-set_property CONFIG.NUM_PORTS {6} [get_bd_cells pix_concat]
-# xlconcat: In0 = LSB.  {R,0000,G,0000,B,0000}  (reverse the order if your IP differs)
-connect_bd_net [get_bd_pins const_zero4/dout] [get_bd_pins pix_concat/In0]
-connect_bd_net [get_bd_pins slice_b/Dout]     [get_bd_pins pix_concat/In1]
-connect_bd_net [get_bd_pins const_zero4/dout] [get_bd_pins pix_concat/In2]
-connect_bd_net [get_bd_pins slice_g/Dout]     [get_bd_pins pix_concat/In3]
-connect_bd_net [get_bd_pins const_zero4/dout] [get_bd_pins pix_concat/In4]
-connect_bd_net [get_bd_pins slice_r/Dout]     [get_bd_pins pix_concat/In5]
-
+# ---------------- 36-bit live video bus, DIRECT (no slice/concat) ----------------
+# vid_out native component width 12 (stream 10) MSB-aligns each component into
+# a 12-bit field, low 2 bits zero: vid_data[35:0] = {R[9:0],00,G[9:0],00,B[9:0],00}
+# = UG1085 RGB 10/30 live format -- wire straight to the PS (gtaylormb recipe).
 if {![has_pin zynq_ultra_ps_e_0/dp_live_video_in_pixel1]} {
     error "PS live video pins missing -- check CONFIG.PSU__USE__VIDEO=1"
 }
-connect_bd_net [get_bd_pins pix_concat/dout]                    [get_bd_pins zynq_ultra_ps_e_0/dp_live_video_in_pixel1]
+connect_bd_net [get_bd_pins v_axi4s_vid_out_0/vid_data]         [get_bd_pins zynq_ultra_ps_e_0/dp_live_video_in_pixel1]
 connect_bd_net [get_bd_pins v_axi4s_vid_out_0/vid_active_video] [get_bd_pins zynq_ultra_ps_e_0/dp_live_video_in_de]
 connect_bd_net [get_bd_pins v_axi4s_vid_out_0/vid_hsync]        [get_bd_pins zynq_ultra_ps_e_0/dp_live_video_in_hsync]
 connect_bd_net [get_bd_pins v_axi4s_vid_out_0/vid_vsync]        [get_bd_pins zynq_ultra_ps_e_0/dp_live_video_in_vsync]
@@ -333,6 +310,28 @@ connect_bd_net [get_bd_pins axi_vdma_0/s2mm_introut] [get_bd_pins irq_cat/In0]
 connect_bd_net [get_bd_pins axi_vdma_0/mm2s_introut] [get_bd_pins irq_cat/In1]
 connect_bd_net [get_bd_pins irq_cat/dout]            [get_bd_pins zynq_ultra_ps_e_0/pl_ps_irq0]
 
+# ---------------- Debug ILA (pixel domain, gtaylormb ila_1 template) ----------------
+# probe0 underflow, probe1 locked, probe2 v_tc fsync, probe3 hsync,
+# probe4 vsync, probe5 de, probe6 status[31:0]. Trigger on !locked or underflow.
+create_bd_cell -type ip -vlnv [find_ip ila] ila_pix
+set_property -dict [list \
+    CONFIG.C_ENABLE_ILA_AXI_MON {false} CONFIG.C_MONITOR_TYPE {Native} \
+    CONFIG.C_INPUT_PIPE_STAGES {1} CONFIG.C_NUM_OF_PROBES {7} \
+    CONFIG.C_PROBE6_WIDTH {32} \
+] [get_bd_cells ila_pix]
+connect_bd_net [get_bd_pins clk_wiz_pix/clk_out1]               [get_bd_pins ila_pix/clk]
+connect_bd_net [get_bd_pins v_axi4s_vid_out_0/underflow]        [get_bd_pins ila_pix/probe0]
+connect_bd_net [get_bd_pins v_axi4s_vid_out_0/locked]           [get_bd_pins ila_pix/probe1]
+if {[has_pin v_tc_0/fsync_out]} {
+    connect_bd_net [get_bd_pins v_tc_0/fsync_out]               [get_bd_pins ila_pix/probe2]
+} else {
+    connect_bd_net [get_bd_pins const_one/dout]                 [get_bd_pins ila_pix/probe2]
+}
+connect_bd_net [get_bd_pins v_axi4s_vid_out_0/vid_hsync]        [get_bd_pins ila_pix/probe3]
+connect_bd_net [get_bd_pins v_axi4s_vid_out_0/vid_vsync]        [get_bd_pins ila_pix/probe4]
+connect_bd_net [get_bd_pins v_axi4s_vid_out_0/vid_active_video] [get_bd_pins ila_pix/probe5]
+connect_bd_net [get_bd_pins v_axi4s_vid_out_0/status]           [get_bd_pins ila_pix/probe6]
+
 # ---------------- Address map ----------------
 assign_bd_address -offset 0xA0000000 -range 0x00010000 \
     -target_address_space [get_bd_addr_spaces zynq_ultra_ps_e_0/Data] \
@@ -370,5 +369,6 @@ set xdc_path [file normalize [file join $script_dir create_videotestgen_v2.xdc]]
 if {![file exists $xdc_path]} { error "Constraints file not found: $xdc_path" }
 add_files -fileset constrs_1 -norecurse $xdc_path
 
-puts "INFO: v3 created. CSI 0xA0000000  VDMA 0xA0010000  demosaic 0xA0020000  VTC 0xA0030000"
-puts "INFO: DPDMA unused (PS hard IP, no BD object). Video path = PL live video."
+puts "INFO: v3 1080p/10-bit created. CSI 0xA0000000  VDMA 0xA0010000  demosaic 0xA0020000  VTC 0xA0030000"
+puts "INFO: 1 px/clk capture, 32-bit VDMA streams (10-bit packed, 4 B/px), vid_out axis10/native12 -> 36-bit direct."
+puts "INFO: DPDMA unused (PS hard IP, no BD object). Video path = PL live video. ILA ila_pix on pixel clock."
