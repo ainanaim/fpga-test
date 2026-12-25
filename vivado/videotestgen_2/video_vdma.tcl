@@ -234,7 +234,23 @@ create_bd_cell -type ip -vlnv [find_ip v_axi4s_vid_out] v_axi4s_vid_out_0
 set_if v_axi4s_vid_out_0 CONFIG.C_HAS_ASYNC_CLK          {1}
 set_if v_axi4s_vid_out_0 CONFIG.C_PIXELS_PER_CLOCK       {1}
 set_if v_axi4s_vid_out_0 CONFIG.C_NATIVE_COMPONENT_WIDTH {12}
-set_if v_axi4s_vid_out_0 CONFIG.C_S_AXIS_COMPONENT_WIDTH {10}
+# AXIS input component width = 10 (32-bit tdata at 1 ppc) to match the VDMA
+# MM2S stream. The property name varies by IP version: C_S_AXIS_COMPONENT_WIDTH
+# does NOT exist in 2020.1 — set_if silently warned and the default 8 stayed
+# (24-bit sink vs 32-bit source = No Signal, 2026-12-25). Try the known names,
+# read back, and HARD-FAIL if none applies.
+set vidout_axis_set 0
+foreach prop {C_S_AXIS_VIDEO_DATA_WIDTH C_S_AXIS_COMPONENT_WIDTH} {
+    if {[lsearch -exact [list_property [get_bd_cells v_axi4s_vid_out_0]] $prop] >= 0} {
+        set_property CONFIG.$prop {10} [get_bd_cells v_axi4s_vid_out_0]
+        puts "INFO: vid_out AXIS component width via $prop = [get_property CONFIG.$prop [get_bd_cells v_axi4s_vid_out_0]]"
+        set vidout_axis_set 1
+        break
+    }
+}
+if {!$vidout_axis_set} {
+    error "vid_out: no known AXIS component-width property — set it to 10 in the GUI"
+}
 set_if v_axi4s_vid_out_0 CONFIG.C_VTG_MASTER_SLAVE       {0}
 
 connect_bd_intf_net [get_bd_intf_pins axi_vdma_0/M_AXIS_MM2S]   [get_bd_intf_pins v_axi4s_vid_out_0/video_in]
@@ -357,6 +373,21 @@ foreach sp {Data_S2MM Data_MM2S} {
 assign_bd_address
 
 validate_bd_design
+
+# Hard width cross-check: with the subset converter deleted, VDMA MM2S feeds
+# vid_out DIRECTLY. validate_bd_design only emits a CRITICAL WARNING on a
+# tdata mismatch (top bits silently dropped -> No Signal), so fail here instead.
+set src_bytes [get_property CONFIG.TDATA_NUM_BYTES [get_bd_intf_pins axi_vdma_0/M_AXIS_MM2S]]
+set snk_bytes [get_property CONFIG.TDATA_NUM_BYTES [get_bd_intf_pins v_axi4s_vid_out_0/s_axis_video]]
+if {$src_bytes ne "" && $snk_bytes ne ""} {
+    if {$src_bytes != $snk_bytes} {
+        error "MM2S tdata = $src_bytes B but vid_out s_axis_video = $snk_bytes B — widths must match"
+    }
+    puts "INFO: MM2S -> vid_out stream width OK: $src_bytes B/beat"
+} else {
+    puts "WARN: could not read TDATA_NUM_BYTES on MM2S/vid_out — check widths in the GUI"
+}
+
 regenerate_bd_layout
 save_bd_design
 
