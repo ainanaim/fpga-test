@@ -240,7 +240,9 @@ set_if v_tc_0 CONFIG.VIDEO_MODE {1080p}
 create_bd_cell -type ip -vlnv [find_ip v_axi4s_vid_out] v_axi4s_vid_out_0
 set_if v_axi4s_vid_out_0 CONFIG.C_HAS_ASYNC_CLK          {1}
 set_if v_axi4s_vid_out_0 CONFIG.C_PIXELS_PER_CLOCK       {1}
-set_if v_axi4s_vid_out_0 CONFIG.C_NATIVE_COMPONENT_WIDTH {8}
+# Native 12: vid_out MSB-aligns each 8-bit component into a 12-bit field, so
+# vid_data[35:0] = {R,0000,G,0000,B,0000} = the UG1085 36-bit live word itself.
+set_if v_axi4s_vid_out_0 CONFIG.C_NATIVE_COMPONENT_WIDTH {12}
 set_if v_axi4s_vid_out_0 CONFIG.C_S_AXIS_COMPONENT_WIDTH {8}
 set_if v_axi4s_vid_out_0 CONFIG.C_VTG_MASTER_SLAVE       {0}
 
@@ -260,30 +262,13 @@ connect_bd_net [get_bd_pins clk_wiz_pix/clk_out1]               [get_bd_pins v_a
 connect_bd_net [get_bd_pins const_one/dout]                     [get_bd_pins v_axi4s_vid_out_0/vid_io_out_ce]
 connect_bd_net [get_bd_pins rst_pix/peripheral_reset]           [get_bd_pins v_axi4s_vid_out_0/vid_io_out_reset]
 
-# ---------------- 24-bit RGB -> PS 36-bit live video bus ----------------
-# UG1085 live format, RGB 8/24: R=[35:28], G=[23:16], B=[11:4], low 4 bits zero.
-foreach {n hi lo} {slice_r 23 16 slice_g 15 8 slice_b 7 0} {
-    create_bd_cell -type ip -vlnv [find_ip xlslice] $n
-    set_property -dict [list CONFIG.DIN_WIDTH {24} CONFIG.DIN_FROM $hi CONFIG.DIN_TO $lo \
-        CONFIG.DOUT_WIDTH {8}] [get_bd_cells $n]
-    connect_bd_net [get_bd_pins v_axi4s_vid_out_0/vid_data] [get_bd_pins $n/Din]
-}
-create_bd_cell -type ip -vlnv [find_ip xlconstant] const_zero4
-set_property -dict [list CONFIG.CONST_WIDTH {4} CONFIG.CONST_VAL {0}] [get_bd_cells const_zero4]
-create_bd_cell -type ip -vlnv [find_ip xlconcat] pix_concat
-set_property CONFIG.NUM_PORTS {6} [get_bd_cells pix_concat]
-# xlconcat: In0 = LSB.  {R,0000,G,0000,B,0000}  (reverse the order if your IP differs)
-connect_bd_net [get_bd_pins const_zero4/dout] [get_bd_pins pix_concat/In0]
-connect_bd_net [get_bd_pins slice_b/Dout]     [get_bd_pins pix_concat/In1]
-connect_bd_net [get_bd_pins const_zero4/dout] [get_bd_pins pix_concat/In2]
-connect_bd_net [get_bd_pins slice_g/Dout]     [get_bd_pins pix_concat/In3]
-connect_bd_net [get_bd_pins const_zero4/dout] [get_bd_pins pix_concat/In4]
-connect_bd_net [get_bd_pins slice_r/Dout]     [get_bd_pins pix_concat/In5]
-
+# ---------------- 36-bit live video bus, DIRECT (no slice/concat) ----------------
+# With native width 12 vid_data already is {R,0000,G,0000,B,0000} (UG1085
+# RGB 8/24 live format: R=[35:28], G=[23:16], B=[11:4]) -- wire straight to PS.
 if {![has_pin zynq_ultra_ps_e_0/dp_live_video_in_pixel1]} {
     error "PS live video pins missing -- check CONFIG.PSU__USE__VIDEO=1"
 }
-connect_bd_net [get_bd_pins pix_concat/dout]                    [get_bd_pins zynq_ultra_ps_e_0/dp_live_video_in_pixel1]
+connect_bd_net [get_bd_pins v_axi4s_vid_out_0/vid_data]         [get_bd_pins zynq_ultra_ps_e_0/dp_live_video_in_pixel1]
 connect_bd_net [get_bd_pins v_axi4s_vid_out_0/vid_active_video] [get_bd_pins zynq_ultra_ps_e_0/dp_live_video_in_de]
 connect_bd_net [get_bd_pins v_axi4s_vid_out_0/vid_hsync]        [get_bd_pins zynq_ultra_ps_e_0/dp_live_video_in_hsync]
 connect_bd_net [get_bd_pins v_axi4s_vid_out_0/vid_vsync]        [get_bd_pins zynq_ultra_ps_e_0/dp_live_video_in_vsync]
