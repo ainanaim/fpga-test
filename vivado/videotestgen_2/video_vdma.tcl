@@ -1,7 +1,8 @@
 # =============================================================================
 #  create_videotestgen_v3.tcl   --  ALINX AXU2CGB-E  (xczu2cg-sfvc784-1-e)
 #
-#  OV5647 -> CSI-2 -> demosaic -> RGB8 4px/clk -> FIFO -> VDMA S2MM -> DDR
+#  OV5647 -> CSI-2 -> demosaic -> gamma LUT (10-bit) -> RGB8 4px/clk -> FIFO
+#         -> VDMA S2MM -> DDR
 #         -> VDMA MM2S (1px/clk, GENLOCKED to S2MM) -> axi4s_vid_out + v_tc
 #         -> PS dp_live_video_in -> blender (video layer, LIVE) -> miniDP
 #
@@ -147,6 +148,25 @@ connect_bd_intf_net [get_bd_intf_pins mipi_csi2_rx_subsystem_0/video_out] [get_b
 connect_bd_net [get_bd_pins zynq_ultra_ps_e_0/pl_clk0]    [get_bd_pins v_demosaic_0/ap_clk]
 connect_bd_net [get_bd_pins rst_pl/peripheral_aresetn]    [get_bd_pins v_demosaic_0/ap_rst_n]
 
+# Gamma encode: the sensor outputs LINEAR light and the panel applies ~2.2
+# decode, so without this the image looks dark. v_gamma_lut at 10-bit / 4 px/clk
+# matches the demosaic output; the same curve on all 3 components, so the G/B
+# swap below is unaffected. LUT contents are programmed by the PS at boot
+# (pipeline/gamma.c); hardware default is identity.
+create_bd_cell -type ip -vlnv [find_ip v_gamma_lut] v_gamma_lut_0
+set_property -dict [list CONFIG.SAMPLES_PER_CLOCK {4} CONFIG.MAX_DATA_WIDTH {10} \
+    CONFIG.MAX_COLS {640} CONFIG.MAX_ROWS {480}] [get_bd_cells v_gamma_lut_0]
+# Width-property pitfall guard: a wrong CONFIG name only WARNs and silently
+# keeps the default (1 ppc / 8-bit would mismatch the 120-bit stream).
+foreach {p v} {SAMPLES_PER_CLOCK 4 MAX_DATA_WIDTH 10} {
+    if {[get_property CONFIG.$p [get_bd_cells v_gamma_lut_0]] != $v} {
+        error "v_gamma_lut CONFIG.$p != $v -- property renamed in this IP version?"
+    }
+}
+connect_bd_intf_net [get_bd_intf_pins v_demosaic_0/m_axis_video] [get_bd_intf_pins v_gamma_lut_0/s_axis_video]
+connect_bd_net [get_bd_pins zynq_ultra_ps_e_0/pl_clk0] [get_bd_pins v_gamma_lut_0/ap_clk]
+connect_bd_net [get_bd_pins rst_pl/peripheral_aresetn] [get_bd_pins v_gamma_lut_0/ap_rst_n]
+
 # RGB10 -> RGB8, 15 bytes -> 12 bytes. swap_gb=1 (verified 2026-12-28): the
 # demosaic output has G/B swapped relative to what the VDMA/vid_out path
 # expects (yellow rendered pink, green cast). Swapping G/B in all 4 pixels
@@ -163,7 +183,7 @@ set_property -dict [list \
     CONFIG.TDATA_REMAP [expr {$swap_gb ? $remap_swap : $remap_keep}] \
     CONFIG.TUSER_REMAP {tuser[0:0]} CONFIG.TLAST_REMAP {tlast[0]} \
 ] [get_bd_cells axis_subset_converter_0]
-connect_bd_intf_net [get_bd_intf_pins v_demosaic_0/m_axis_video] [get_bd_intf_pins axis_subset_converter_0/S_AXIS]
+connect_bd_intf_net [get_bd_intf_pins v_gamma_lut_0/m_axis_video] [get_bd_intf_pins axis_subset_converter_0/S_AXIS]
 connect_bd_net [get_bd_pins zynq_ultra_ps_e_0/pl_clk0] [get_bd_pins axis_subset_converter_0/aclk]
 connect_bd_net [get_bd_pins rst_pl/peripheral_aresetn] [get_bd_pins axis_subset_converter_0/aresetn]
 
@@ -297,17 +317,18 @@ connect_bd_net [get_bd_pins xlconstant_gpio/dout] [get_bd_ports cam1_gpio]
 
 # ---------------- AXI-Lite control ----------------
 create_bd_cell -type ip -vlnv [find_ip axi_interconnect] axi_ic
-set_property CONFIG.NUM_MI {4} [get_bd_cells axi_ic]
+set_property CONFIG.NUM_MI {5} [get_bd_cells axi_ic]
 connect_bd_intf_net [get_bd_intf_pins zynq_ultra_ps_e_0/M_AXI_HPM0_FPD] [get_bd_intf_pins axi_ic/S00_AXI]
 connect_bd_intf_net [get_bd_intf_pins axi_ic/M00_AXI] [get_bd_intf_pins mipi_csi2_rx_subsystem_0/csirxss_s_axi]
 connect_bd_intf_net [get_bd_intf_pins axi_ic/M01_AXI] [get_bd_intf_pins axi_vdma_0/S_AXI_LITE]
 connect_bd_intf_net [get_bd_intf_pins axi_ic/M02_AXI] [get_bd_intf_pins v_demosaic_0/s_axi_CTRL]
 connect_bd_intf_net [get_bd_intf_pins axi_ic/M03_AXI] [get_bd_intf_pins v_tc_0/ctrl]
-foreach p {ACLK S00_ACLK M00_ACLK M01_ACLK M02_ACLK M03_ACLK} {
+connect_bd_intf_net [get_bd_intf_pins axi_ic/M04_AXI] [get_bd_intf_pins v_gamma_lut_0/s_axi_CTRL]
+foreach p {ACLK S00_ACLK M00_ACLK M01_ACLK M02_ACLK M03_ACLK M04_ACLK} {
     connect_bd_net [get_bd_pins zynq_ultra_ps_e_0/pl_clk0] [get_bd_pins axi_ic/$p]
 }
 connect_bd_net [get_bd_pins rst_pl/interconnect_aresetn] [get_bd_pins axi_ic/ARESETN]
-foreach p {S00_ARESETN M00_ARESETN M01_ARESETN M02_ARESETN M03_ARESETN} {
+foreach p {S00_ARESETN M00_ARESETN M01_ARESETN M02_ARESETN M03_ARESETN M04_ARESETN} {
     connect_bd_net [get_bd_pins rst_pl/peripheral_aresetn] [get_bd_pins axi_ic/$p]
 }
 connect_bd_net [get_bd_pins zynq_ultra_ps_e_0/pl_clk0] [get_bd_pins zynq_ultra_ps_e_0/maxihpm0_fpd_aclk]
@@ -332,6 +353,9 @@ assign_bd_address -offset 0xA0020000 -range 0x00010000 \
 assign_bd_address -offset 0xA0030000 -range 0x00010000 \
     -target_address_space [get_bd_addr_spaces zynq_ultra_ps_e_0/Data] \
     [get_bd_addr_segs v_tc_0/ctrl/Reg] -force
+assign_bd_address -offset 0xA0040000 -range 0x00010000 \
+    -target_address_space [get_bd_addr_spaces zynq_ultra_ps_e_0/Data] \
+    [get_bd_addr_segs v_gamma_lut_0/s_axi_CTRL/Reg] -force
 
 set ddr_seg [get_bd_addr_segs -quiet zynq_ultra_ps_e_0/SAXIGP2/HP0_DDR_LOW]
 if {[llength $ddr_seg] == 0} {
@@ -356,5 +380,5 @@ set xdc_path [file normalize [file join $script_dir create_videotestgen_v2.xdc]]
 if {![file exists $xdc_path]} { error "Constraints file not found: $xdc_path" }
 add_files -fileset constrs_1 -norecurse $xdc_path
 
-puts "INFO: v3 created. CSI 0xA0000000  VDMA 0xA0010000  demosaic 0xA0020000  VTC 0xA0030000"
+puts "INFO: v3 created. CSI 0xA0000000  VDMA 0xA0010000  demosaic 0xA0020000  VTC 0xA0030000  gamma 0xA0040000"
 puts "INFO: DPDMA unused (PS hard IP, no BD object). Video path = PL live video."
